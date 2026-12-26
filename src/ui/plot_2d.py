@@ -73,14 +73,15 @@ def _base_layout(
         "legend": {
             "orientation": "h",
             "yanchor": "top",
-            "y": -0.22,
+            "y": -0.30,
             "xanchor": "center",
             "x": 0.5,
             "bgcolor": "rgba(0,0,0,0)",
             "font": {"size": 11, "color": palette["text"]},
         },
-        # Legend placed cleanly below x-axis so title and legend can never overlap
-        "margin": margin or {"l": 60, "r": 24, "t": 58, "b": 98},
+        "height": 500,
+        # Legend placed cleanly below x-axis title so neither title nor x-axis can overlap
+        "margin": margin or {"l": 60, "r": 24, "t": 58, "b": 122},
     }
 
 

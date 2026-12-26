@@ -46,8 +46,8 @@ PLOTLY_CONFIG: dict[str, object] = {
 }
 
 _DEFAULTS: dict[str, object] = {
-    "ui_lang": "fa",
-    "ui_theme": "dark",
+    "ui_lang": "en",
+    "ui_theme": "light",
     "src_x": 0.0,
     "src_y": 0.0,
     "src_z": 5.0,
@@ -356,26 +356,28 @@ def _inject_theme_and_direction_css(theme: ThemeMode, lang: Language) -> None:
             overflow-wrap: anywhere !important;
         }}
 
-        .stTabs [data-baseweb="tab"],
-        .stTabs button[role="tab"] {{
+        [data-baseweb="tab"],
+        button[role="tab"] {{
             background-color: {pal['card_bg']} !important;
             border: 1px solid {pal['border']} !important;
-            border-radius: 10px;
-            padding: 8px 16px;
+            border-radius: 10px !important;
+            padding: 8px 16px !important;
             color: {pal['text']} !important;
+            -webkit-text-fill-color: {pal['text']} !important;
         }}
-        .stTabs [data-baseweb="tab"] p,
-        .stTabs button[role="tab"] p,
-        .stTabs button[role="tab"] div {{
+        [data-baseweb="tab"] *,
+        button[role="tab"] * {{
             color: {pal['text']} !important;
-            opacity: 0.94 !important;
+            -webkit-text-fill-color: {pal['text']} !important;
+            opacity: 0.92 !important;
         }}
-        .stTabs [aria-selected="true"],
-        .stTabs button[role="tab"][aria-selected="true"] {{
+        [data-baseweb="tab"][aria-selected="true"],
+        button[role="tab"][aria-selected="true"] {{
             border-color: {pal['accent_blue']} !important;
             background-color: {pal['plot_bg']} !important;
         }}
-        .stTabs button[role="tab"][aria-selected="true"] p {{
+        [data-baseweb="tab"][aria-selected="true"] *,
+        button[role="tab"][aria-selected="true"] * {{
             opacity: 1.0 !important;
             font-weight: 700 !important;
         }}

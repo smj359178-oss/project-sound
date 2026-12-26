@@ -111,8 +111,8 @@ def compute_3d_scene_data(
         is_upward_refracting = grad_near < -1e-6
 
         if is_upward_refracting:
-            # Start right at the limiting grazing ray so the wavefront peels cleanly over the shadow canopy
-            el_min = theta_tan + 0.05
+            # Start right above the limiting grazing ray so the wavefront peels cleanly over the shadow canopy
+            el_min = theta_tan + 0.15
             cfg_use = ray_cfg_direct
         else:
             # Downwind / neutral: start horizontal (or slightly downward for elevated source) and hug ground
@@ -126,6 +126,12 @@ def compute_3d_scene_data(
             ray = tracer.trace_ray(
                 (sx, sy, sz), float(el), launch_azimuth_deg=az_f, config=cfg_use
             )
+            # If the lowest upwind grazing ray clipped the ground due to discrete angle tolerance,
+            # lift slightly so the wavefront rim never drops out along that azimuth.
+            if is_upward_refracting and ie == 0 and ray.terminated_on_ground:
+                ray = tracer.trace_ray(
+                    (sx, sy, sz), float(el) + 0.35, launch_azimuth_deg=az_f, config=ray_cfg_bounce
+                )
             t_r = ray.t_s
             if t_r.size >= 2:
                 valid_t = t_grid <= float(t_r[-1])
@@ -620,18 +626,27 @@ def render_3d_viewport_html(
   const rMax = DATA.domain.r_max;
   const zMax = DATA.domain.z_max;
   const tMax = DATA.domain.t_max;
-  const zExag = Math.min(3.2, Math.max(1.0, (0.36 * rMax) / Math.max(zMax, 1.0)));
 
-  // Camera state (spherical orbit around source footprint)
+  // Fixed World Coordinate Frame: keep camera & world grid anchored to (0, 0) when source is
+  // near the origin so moving Source (x_s, y_s) visibly translates the source, waves & shadow
+  // across the ground grid! If source moves very far (> 0.65 * rMax), snap world center in 200m steps.
+  const srcDistOrigin = Math.hypot(sx, sy);
+  const snapStep = Math.max(100, Math.round(rMax / 3 / 50) * 50);
+  const worldCx = srcDistOrigin > 0.65 * rMax ? Math.round(sx / snapStep) * snapStep : 0;
+  const worldCy = srcDistOrigin > 0.65 * rMax ? Math.round(sy / snapStep) * snapStep : 0;
+  const worldExtent = Math.max(rMax, Math.hypot(sx - worldCx, sy - worldCy) + rMax * 0.92);
+  const zExag = Math.min(3.2, Math.max(1.0, (0.36 * worldExtent) / Math.max(zMax, 1.0)));
+
+  // Camera state (spherical orbit around fixed world center)
   const cam = {{
     yaw: -0.62,
     pitch: 0.44,
-    dist: 2.55,
+    dist: 2.65,
     panX: 0,
     panY: 0,
-    targetX: sx,
-    targetY: sy,
-    targetZ: 0.18 * zMax,
+    targetX: worldCx,
+    targetY: worldCy,
+    targetZ: 0.16 * zMax,
   }};
 
   const state = {{
@@ -746,9 +761,9 @@ def render_3d_viewport_html(
 
   // Exact 3-D camera projection (verified right-handed: +X East, +Y North, +Z Up)
   function project(x, y, z) {{
-    const dx = (x - cam.targetX) / rMax;
-    const dy = (y - cam.targetY) / rMax;
-    const dz = ((z - cam.targetZ) * zExag) / rMax;
+    const dx = (x - cam.targetX) / worldExtent;
+    const dy = (y - cam.targetY) / worldExtent;
+    const dz = ((z - cam.targetZ) * zExag) / worldExtent;
 
     const cy = Math.cos(cam.yaw), syaw = Math.sin(cam.yaw);
     const rx = dx * cy - dy * syaw;
@@ -782,8 +797,8 @@ def render_3d_viewport_html(
     for (let i = 0; i < 84; i++) {{
       const lv = levels[i % levels.length];
       windParticles.push({{
-        along: (rand() * 2 - 1) * rMax * 0.92,
-        across: (rand() * 2 - 1) * rMax * 0.85,
+        along: (rand() * 2 - 1) * worldExtent * 0.92,
+        across: (rand() * 2 - 1) * worldExtent * 0.85,
         z: lv.z,
         speed: lv.speed,
         len: 42 + (lv.speed / Math.max(maxWind, 1)) * 68,
@@ -821,27 +836,107 @@ def render_3d_viewport_html(
   }}
 
   function drawGroundPlane() {{
-    // Soft translucent circular ground disc
-    const discSegs = 72;
-    ctx.beginPath();
-    let started = false;
-    for (let i = 0; i <= discSegs; i++) {{
-      const ang = (i / discSegs) * Math.PI * 2;
-      const p = project(sx + rMax * Math.cos(ang), sy + rMax * Math.sin(ang), 0);
-      if (!p) continue;
-      if (!started) {{ ctx.moveTo(p.x, p.y); started = true; }}
-      else ctx.lineTo(p.x, p.y);
+    // 1) Fixed World Ground Plane (square Cartesian grid anchored at worldCx, worldCy)
+    const gHalf = worldExtent;
+    const corners = [
+      project(worldCx - gHalf, worldCy - gHalf, 0),
+      project(worldCx + gHalf, worldCy - gHalf, 0),
+      project(worldCx + gHalf, worldCy + gHalf, 0),
+      project(worldCx - gHalf, worldCy + gHalf, 0),
+    ];
+    if (corners.every(Boolean)) {{
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      ctx.lineTo(corners[1].x, corners[1].y);
+      ctx.lineTo(corners[2].x, corners[2].y);
+      ctx.lineTo(corners[3].x, corners[3].y);
+      ctx.closePath();
+      ctx.fillStyle = UI.is_dark ? "rgba(15, 25, 45, 0.70)" : "rgba(226, 232, 240, 0.48)";
+      ctx.fill();
+      ctx.strokeStyle = UI.is_dark ? "rgba(148,163,184,0.22)" : "rgba(71,85,105,0.22)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }}
-    ctx.closePath();
-    ctx.fillStyle = UI.is_dark ? "rgba(15, 25, 45, 0.72)" : "rgba(226, 232, 240, 0.55)";
-    ctx.fill();
 
-    // Concentric range rings + distance labels
+    // World Cartesian grid lines (nice round step: 50, 100, 200, or 500 m)
+    const rawStep = gHalf / 4.0;
+    const niceSteps = [50, 100, 150, 200, 250, 500, 1000];
+    let gridStep = niceSteps[niceSteps.length - 1];
+    for (const s of niceSteps) {{
+      if (s >= rawStep) {{ gridStep = s; break; }}
+    }}
+    const xStart = Math.ceil((worldCx - gHalf) / gridStep) * gridStep;
+    const xEnd = Math.floor((worldCx + gHalf) / gridStep) * gridStep;
+    const yStart = Math.ceil((worldCy - gHalf) / gridStep) * gridStep;
+    const yEnd = Math.floor((worldCy + gHalf) / gridStep) * gridStep;
+
+    ctx.lineWidth = 1;
+    for (let gx = xStart; gx <= xEnd; gx += gridStep) {{
+      const p1 = project(gx, worldCy - gHalf, 0);
+      const p2 = project(gx, worldCy + gHalf, 0);
+      if (!p1 || !p2) continue;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.strokeStyle = gx === 0
+        ? (UI.is_dark ? "rgba(226,232,240,0.40)" : "rgba(30,41,59,0.38)")
+        : (UI.is_dark ? "rgba(148,163,184,0.12)" : "rgba(71,85,105,0.12)");
+      ctx.stroke();
+      // World X tick label along south edge
+      const tp = project(gx, worldCy - gHalf * 1.04, 0);
+      if (tp && gx !== 0) {{
+        ctx.fillStyle = UI.is_dark ? "rgba(148,163,184,0.72)" : "rgba(71,85,105,0.78)";
+        ctx.font = "10px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${{gx}}m`, tp.x, tp.y + 3);
+      }}
+    }}
+    for (let gy = yStart; gy <= yEnd; gy += gridStep) {{
+      const p1 = project(worldCx - gHalf, gy, 0);
+      const p2 = project(worldCx + gHalf, gy, 0);
+      if (!p1 || !p2) continue;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.strokeStyle = gy === 0
+        ? (UI.is_dark ? "rgba(226,232,240,0.40)" : "rgba(30,41,59,0.38)")
+        : (UI.is_dark ? "rgba(148,163,184,0.12)" : "rgba(71,85,105,0.12)");
+      ctx.stroke();
+      // World Y tick label along west edge
+      const tp = project(worldCx - gHalf * 1.04, gy, 0);
+      if (tp && gy !== 0) {{
+        ctx.fillStyle = UI.is_dark ? "rgba(148,163,184,0.72)" : "rgba(71,85,105,0.78)";
+        ctx.font = "10px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${{gy}}m`, tp.x, tp.y + 3);
+      }}
+    }}
+
+    // Crisp World Origin (0, 0) crosshair marker when inside grid
+    if (Math.abs(worldCx) <= gHalf && Math.abs(worldCy) <= gHalf) {{
+      const pO = project(0, 0, 0);
+      if (pO) {{
+        ctx.beginPath();
+        ctx.arc(pO.x, pO.y, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = UI.is_dark ? "#94a3b8" : "#475569";
+        ctx.fill();
+        if (Math.hypot(sx, sy) > 15) {{
+          ctx.font = "600 10px Inter, sans-serif";
+          ctx.fillStyle = UI.is_dark ? "#cbd5e1" : "#334155";
+          ctx.textAlign = "center";
+          ctx.fillText("(0, 0)", pO.x, pO.y + 13);
+        }}
+      }}
+    }}
+
+    // 2) Concentric source-centered acoustic range rings (subtle dashed circles moving WITH source)
+    ctx.save();
+    ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1;
     for (const frac of [0.25, 0.5, 0.75, 1.0]) {{
       const rr = frac * rMax;
       ctx.beginPath();
-      started = false;
+      let started = false;
       for (let i = 0; i <= 72; i++) {{
         const ang = (i / 72) * Math.PI * 2;
         const p = project(sx + rr * Math.cos(ang), sy + rr * Math.sin(ang), 0);
@@ -850,39 +945,26 @@ def render_3d_viewport_html(
         else ctx.lineTo(p.x, p.y);
       }}
       ctx.strokeStyle = frac === 1.0
-        ? (UI.is_dark ? "rgba(148,163,184,0.34)" : "rgba(71,85,105,0.34)")
-        : (UI.is_dark ? "rgba(148,163,184,0.16)" : "rgba(71,85,105,0.16)");
+        ? (UI.is_dark ? "rgba(56,189,248,0.32)" : "rgba(2,132,199,0.32)")
+        : (UI.is_dark ? "rgba(56,189,248,0.14)" : "rgba(2,132,199,0.14)");
       ctx.stroke();
 
-      // Ring distance tick at -35 deg
       const lp = project(sx + rr * Math.cos(-0.62), sy + rr * Math.sin(-0.62), 0);
       if (lp) {{
-        ctx.fillStyle = UI.is_dark ? "rgba(148,163,184,0.75)" : "rgba(71,85,105,0.82)";
+        ctx.fillStyle = UI.is_dark ? "rgba(125,211,252,0.75)" : "rgba(3,105,161,0.82)";
         ctx.font = "10px Inter, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(`${{Math.round(rr)}}m`, lp.x, lp.y - 3);
       }}
     }}
+    ctx.restore();
 
-    // Subtle ground axes (+X / +Y)
-    const drawAxisLine = (x1, y1, x2, y2) => {{
-      const p1 = project(x1, y1, 0), p2 = project(x2, y2, 0);
-      if (!p1 || !p2) return;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = UI.is_dark ? "rgba(148,163,184,0.20)" : "rgba(71,85,105,0.20)";
-      ctx.stroke();
-    }};
-    drawAxisLine(sx - rMax, sy, sx + rMax, sy);
-    drawAxisLine(sx, sy - rMax, sx, sy + rMax);
-
-    // Compass labels
+    // 3) Compass labels anchored to fixed world frame
     const cPts = [
-      [sx + 1.07 * rMax, sy, UI.compass[0]],
-      [sx, sy + 1.07 * rMax, UI.compass[1]],
-      [sx - 1.07 * rMax, sy, UI.compass[2]],
-      [sx, sy - 1.07 * rMax, UI.compass[3]],
+      [worldCx + 1.09 * gHalf, worldCy, UI.compass[0]],
+      [worldCx, worldCy + 1.09 * gHalf, UI.compass[1]],
+      [worldCx - 1.09 * gHalf, worldCy, UI.compass[2]],
+      [worldCx, worldCy - 1.09 * gHalf, UI.compass[3]],
     ];
     ctx.font = "600 11px Tahoma, Inter, sans-serif";
     ctx.fillStyle = UI.is_dark ? "#94a3b8" : "#334155";
@@ -923,13 +1005,13 @@ def render_3d_viewport_html(
     for (const pt of windParticles) {{
       if (state.playing) {{
         pt.along += pt.speed * speedScale * dtSec * state.speedMult;
-        if (pt.along > rMax * 0.92) pt.along = -rMax * 0.92;
+        if (pt.along > worldExtent * 0.92) pt.along = -worldExtent * 0.92;
       }}
-      const xHead = sx + pt.along * ux + pt.across * pxOrtho;
-      const yHead = sy + pt.along * uy + pt.across * pyOrtho;
+      const xHead = worldCx + pt.along * ux + pt.across * pxOrtho;
+      const yHead = worldCy + pt.along * uy + pt.across * pyOrtho;
       const xTail = xHead - pt.len * ux;
       const yTail = yHead - pt.len * uy;
-      if (Math.hypot(xHead - sx, yHead - sy) > rMax * 1.02) continue;
+      if (Math.hypot(xHead - worldCx, yHead - worldCy) > worldExtent * 1.02) continue;
 
       const pHead = project(xHead, yHead, pt.z);
       const pTail = project(xTail, yTail, pt.z);
