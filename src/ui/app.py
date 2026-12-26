@@ -169,6 +169,7 @@ def _init_session_state() -> None:
 
 
 def _clear_widget_mirrors() -> None:
+    st.session_state["_widget_ver"] = int(st.session_state.get("_widget_ver", 0)) + 1
     for k in [k for k in st.session_state if k.startswith("_sel_")]:
         del st.session_state[k]
 
@@ -211,12 +212,13 @@ def _localized_selectbox(
 
     labels = [tr_option(lang, group, c) for c in codes]
     idx = codes.index(current)
+    ver = int(st.session_state.get("_widget_ver", 0))
     selected_label = st.selectbox(
         label,
         options=labels,
         index=idx,
         disabled=disabled,
-        key=f"_sel_{state_key}_{lang}",
+        key=f"_sel_{state_key}_{lang}_{ver}",
     )
     selected_code = codes[labels.index(selected_label)] if selected_label in labels else current
     st.session_state[state_key] = selected_code

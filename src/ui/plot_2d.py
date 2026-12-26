@@ -45,7 +45,7 @@ def _base_layout(
         "title": {
             "text": title,
             "x": 0.02,
-            "y": 0.97,
+            "y": 0.98,
             "xanchor": "left",
             "yanchor": "top",
             "font": {"size": 14, "color": palette["text"]},
