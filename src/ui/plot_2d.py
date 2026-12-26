@@ -72,15 +72,15 @@ def _base_layout(
         },
         "legend": {
             "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1.01,
-            "xanchor": "left",
-            "x": 0.0,
+            "yanchor": "top",
+            "y": -0.22,
+            "xanchor": "center",
+            "x": 0.5,
             "bgcolor": "rgba(0,0,0,0)",
             "font": {"size": 11, "color": palette["text"]},
         },
-        # Generous top margin guarantees title and horizontal legend never overlap
-        "margin": margin or {"l": 60, "r": 24, "t": 118, "b": 55},
+        # Legend placed cleanly below x-axis so title and legend can never overlap
+        "margin": margin or {"l": 60, "r": 24, "t": 58, "b": 98},
     }
 
 
@@ -476,7 +476,7 @@ def plot_atmosphere_profiles(
         title=tr(lang, "plot_prof_title"),
         xaxis_title=tr(lang, "plot_prof_xaxis"),
         yaxis_title=tr(lang, "plot_yaxis_height"),
-        margin={"l": 55, "r": 20, "t": 95, "b": 55},
+        margin={"l": 55, "r": 20, "t": 58, "b": 95},
     )
     fig.update_layout(**layout)
     return fig
@@ -520,7 +520,7 @@ def plot_probe_spectrum(
         title=tr(lang, "plot_spec_title"),
         xaxis_title=tr(lang, "plot_spec_x"),
         yaxis_title=tr(lang, "plot_spec_y"),
-        margin={"l": 60, "r": 20, "t": 95, "b": 50},
+        margin={"l": 60, "r": 20, "t": 58, "b": 92},
     )
     fig.update_layout(**layout)
     return fig
@@ -625,7 +625,7 @@ def plot_sensitivity_tornado(
         title=tr(lang, "plot_sens_title"),
         xaxis_title=tr(lang, "plot_sens_x"),
         yaxis_title="",
-        margin={"l": 150, "r": 45, "t": 85, "b": 50},
+        margin={"l": 150, "r": 45, "t": 58, "b": 55},
     )
     layout["xaxis"] = {**layout["xaxis"], "range": [-1.32, 1.32], "zeroline": True}  # type: ignore[dict-item]
     fig.update_layout(**layout)

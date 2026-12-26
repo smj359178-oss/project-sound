@@ -356,19 +356,28 @@ def _inject_theme_and_direction_css(theme: ThemeMode, lang: Language) -> None:
             overflow-wrap: anywhere !important;
         }}
 
-        .stTabs [data-baseweb="tab"] {{
-            background-color: {pal['card_bg']};
-            border: 1px solid {pal['border']};
+        .stTabs [data-baseweb="tab"],
+        .stTabs button[role="tab"] {{
+            background-color: {pal['card_bg']} !important;
+            border: 1px solid {pal['border']} !important;
             border-radius: 10px;
             padding: 8px 16px;
             color: {pal['text']} !important;
         }}
-        .stTabs [data-baseweb="tab"] p {{
+        .stTabs [data-baseweb="tab"] p,
+        .stTabs button[role="tab"] p,
+        .stTabs button[role="tab"] div {{
             color: {pal['text']} !important;
+            opacity: 0.94 !important;
         }}
-        .stTabs [aria-selected="true"] {{
+        .stTabs [aria-selected="true"],
+        .stTabs button[role="tab"][aria-selected="true"] {{
             border-color: {pal['accent_blue']} !important;
             background-color: {pal['plot_bg']} !important;
+        }}
+        .stTabs button[role="tab"][aria-selected="true"] p {{
+            opacity: 1.0 !important;
+            font-weight: 700 !important;
         }}
 
         .stButton > button {{
@@ -761,26 +770,24 @@ def main() -> None:
 
     with tab_probe:
         st.subheader(tr(lang, "probe_sub", rx=rx, ry=ry, rz=rz))
-        sp_left, sp_right = st.columns([1.4, 1.6], gap="medium")
-        with sp_left:
-            rows = []
-            for i, f_hz in enumerate(freqs):
-                gr_val = float(probe.ground_effect_db[i]) if probe.ground_effect_db is not None else 0.0
-                sh_loss = float(probe.shadow_excess_db[i]) if probe.shadow_excess_db is not None else 0.0
-                rows.append(
-                    {
-                        tr(lang, "col_freq"): int(f_hz),
-                        tr(lang, "col_free"): round(float(probe.free_field_spl_db[i]), 2),
-                        tr(lang, "col_air"): round(float(probe.air_absorption_db[i]), 2),
-                        tr(lang, "col_ground"): round(gr_val, 2),
-                        tr(lang, "col_shadow"): round(sh_loss, 2),
-                        tr(lang, "col_est"): round(float(probe.estimated_spl_db[i]), 2),
-                    }
-                )
-            st.dataframe(rows, width="stretch", hide_index=True)
-        with sp_right:
-            fig_spec = plot_probe_spectrum(freqs, probe, theme=theme, lang=lang)
-            st.plotly_chart(fig_spec, width="stretch", config=PLOTLY_CONFIG)
+        fig_spec = plot_probe_spectrum(freqs, probe, theme=theme, lang=lang)
+        st.plotly_chart(fig_spec, width="stretch", config=PLOTLY_CONFIG)
+
+        rows = []
+        for i, f_hz in enumerate(freqs):
+            gr_val = float(probe.ground_effect_db[i]) if probe.ground_effect_db is not None else 0.0
+            sh_loss = float(probe.shadow_excess_db[i]) if probe.shadow_excess_db is not None else 0.0
+            rows.append(
+                {
+                    tr(lang, "col_freq"): int(f_hz),
+                    tr(lang, "col_free"): round(float(probe.free_field_spl_db[i]), 2),
+                    tr(lang, "col_air"): round(float(probe.air_absorption_db[i]), 2),
+                    tr(lang, "col_ground"): round(gr_val, 2),
+                    tr(lang, "col_shadow"): round(sh_loss, 2),
+                    tr(lang, "col_est"): round(float(probe.estimated_spl_db[i]), 2),
+                }
+            )
+        st.dataframe(rows, width="stretch", hide_index=True)
 
         if probe.in_shadow_zone and probe.limiting_ray_dR_m is not None:
             st.info(
