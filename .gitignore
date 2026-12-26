@@ -1,0 +1,37 @@
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets & environment
+.env
+.env.*
+*.pem
+*.key
+node_modules/
+
+# OS & generated outputs
+.DS_Store
+Thumbs.db
+outputs/
+*.xlsx
+*.docx
+
+# Exclude downloaded zip archives, extra reports, and non-core papers from GitHub
+docs/code/
+docs/report/
+docs/weekly_reports/
+docs/01_literature_review.md
+docs/03_technical_proposal.md
+docs/papers/*.pdf
+!docs/papers/Outdoor_sound_propagation_reference_mode.pdf
+!docs/papers/Atmospheric Ray Tracing An efficient, open-source framework.pdf
+!docs/papers/An_engineering_model_for_sound-(published_version).pdf
+!docs/papers/Locating upwind sound pressure level increases for elevated noise.pdf
