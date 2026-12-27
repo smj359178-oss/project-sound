@@ -32,6 +32,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ground_model": "Ground Impedance Model",
         "download_spec_csv": "Download Spectrum (CSV)",
         "download_lhs_csv": "Download LHS Samples (CSV)",
+        "lhs_truncated_warn": (
+            "Notice: {dropped} of {requested} extreme LHS realizations exceeded physical acoustic "
+            "limits (supersonic wind) and were excluded; statistics reflect {valid} valid samples."
+        ),
         "sim_error_prefix": "Simulation input error",
         "sec_source": "1. Sound Source (3-D Position)",
         "sec_wind": "2. Wind & Atmosphere",
@@ -169,6 +173,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "ground_model": "مدل امپدانس زمین",
         "download_spec_csv": "دانلود جدول طیف (CSV)",
         "download_lhs_csv": "دانلود نتایج عدم قطعیت (CSV)",
+        "lhs_truncated_warn": (
+            "توجه: {dropped} نمونه از {requested} نمونهٔ حدی LHS به دلیل عبور از حد فیزیکی "
+            "(سرعت باد فراصوت) حذف شدند؛ آمار بر پایهٔ {valid} نمونهٔ معتبر محاسبه شده است."
+        ),
         "sim_error_prefix": "خطای ورودی فیزیکی شبیه‌سازی",
         "sec_source": "۱. مشخصات و مکان منبع صوت (۳بعدی)",
         "sec_wind": "۲. باد و لایه‌بندی جو",
@@ -466,7 +474,20 @@ def localize_warning(msg: str, lang: Language) -> str:
             "رگرسیون معادلهٔ ۱۳ از محدودهٔ برازش خلاف باد خارج شده و برآورد کانونی معتبر نیست."
         )
     if "outside validity range" in msg or "carries elevated uncertainty in Eq." in msg:
-        return f"هشدار اعتبار Gharbi (2026): پارامترهای ورودی در حاشیه یا خارج از دامنهٔ اعتبار رگرسیون هستند ({msg})."
+        g_parts: list[str] = []
+        if "v10=" in msg and "outside validity range" in msg:
+            g_parts.append("سرعت باد در ارتفاع ۱۰ متر خارج از بازهٔ معتبر [1, 20] m/s است")
+        if "z0=" in msg and "outside validity range" in msg:
+            g_parts.append("طول زبری سطح z0 خارج از بازهٔ معتبر [0.01, 1.2] m است")
+        if "z_src=" in msg and "outside validity range" in msg:
+            g_parts.append("ارتفاع منبع خارج از بازهٔ معتبر [25, 700] m است")
+        if "z_src < 100 m carries elevated uncertainty" in msg:
+            g_parts.append("برای ارتفاع منبع کمتر از ۱۰۰ متر عدم قطعیت معادلهٔ ۱۳ بیشتر است")
+        if "v10 > 14 m/s with z0 > 0.8 m" in msg:
+            g_parts.append("در ترکیب باد بالای 14 m/s و زبری بالای 0.8 m عدم قطعیت معادلهٔ ۱۴ بیشتر است")
+        return "هشدار اعتبار Gharbi (2026): " + (
+            "؛ ".join(g_parts) if g_parts else "پارامترهای ورودی در حاشیه یا خارج از دامنهٔ اعتبار رگرسیون هستند."
+        )
     return msg
 
 

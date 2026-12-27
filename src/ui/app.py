@@ -654,13 +654,11 @@ def main() -> None:
                 harm_wc = hc1.selectbox(
                     tr(lang, "harm_wind_class"),
                     ["W1", "W2", "W3", "W4", "W5"],
-                    index=["W1", "W2", "W3", "W4", "W5"].index(harm_wc) if harm_wc in ("W1", "W2", "W3", "W4", "W5") else 2,
                     key="harm_wind_class",
                 )
                 harm_sc = hc2.selectbox(
                     tr(lang, "harm_stab_class"),
                     ["S1", "S2", "S3", "S4", "S5"],
-                    index=["S1", "S2", "S3", "S4", "S5"].index(harm_sc) if harm_sc in ("S1", "S2", "S3", "S4", "S5") else 2,
                     key="harm_stab_class",
                 )
             elif atm_mode == "wilson":
@@ -969,7 +967,22 @@ def main() -> None:
             )
 
         v10_eff = float(atm.wind.speed_m_s(10.0, warn_validity=False))
-        if src_z >= 25.0 and v10_eff >= 1.0 and atm.wind_config.profile_type in ("log_continuous", "log_clamped", "loglin"):
+        is_neutral_atm = (
+            (atm_mode == "custom" and temp_profile == "constant")
+            or (
+                atm_mode == "custom"
+                and temp_profile == "linear"
+                and abs(temp_grad - DRY_ADIABATIC_LAPSE_RATE_K_M) <= 0.002
+            )
+            or (atm_mode == "harmonoise" and harm_sc == "S3")
+            or (atm_mode == "wilson" and wilson_reg in ("high_wind_neutral", "low_wind_cloudy"))
+        )
+        if (
+            is_neutral_atm
+            and src_z >= 25.0
+            and v10_eff >= 1.0
+            and atm.wind_config.profile_type in ("log_continuous", "log_clamped", "loglin")
+        ):
             est = estimate_upwind_caustic_and_shadow(v10_eff, z0, src_z, warn_validity=False)
             if est.in_validity_range:
                 st.info(
@@ -1043,6 +1056,16 @@ def main() -> None:
         u_res_saved = st.session_state.get("_lhs_result")
         if u_res_saved is not None and st.session_state.get("_lhs_key") == lhs_param_key:
             u_res = u_res_saved
+            if u_res.n_samples < n_lhs:
+                st.warning(
+                    tr(
+                        lang,
+                        "lhs_truncated_warn",
+                        dropped=n_lhs - u_res.n_samples,
+                        requested=n_lhs,
+                        valid=u_res.n_samples,
+                    )
+                )
             k1, k2, k3, k4 = st.columns(4)
             k1.metric(tr(lang, "kpi_sh_prob"), f"{100.0 * u_res.shadow_probability:.1f} %")
             k2.metric(
