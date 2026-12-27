@@ -29,7 +29,10 @@ from src.shadow_zone.detector import (
     compute_limiting_ray_geometry,
     is_in_shadow,
 )
-from src.source.air_absorption import integrate_path_absorption_db
+from src.source.air_absorption import (
+    attenuation_coefficient_db_per_m,
+    integrate_path_absorption_db,
+)
 from src.source.sound_source import PointSoundSource
 from src.wind.atmosphere import StratifiedAtmosphere
 
@@ -219,8 +222,17 @@ def probe_receiver_point(
         warnings.simplefilter("always", PhysicsValidityWarning)
 
         free_spl = source.free_field_spl_db(dist_3d)
-        if atmosphere.atmosphere_config.temp_profile_type == "constant" or abs(rz - sz) < 1e-6:
+        if atmosphere.atmosphere_config.temp_profile_type == "constant":
             air_abs = source.air_absorption_loss_db(dist_3d, atmosphere.atmosphere_config)
+        elif abs(rz - sz) < 1e-6:
+            alpha_z = attenuation_coefficient_db_per_m(
+                source.frequencies_hz,
+                temperature_c=float(atmosphere.temperature_c(sz)),
+                relative_humidity_pct=float(atmosphere.relative_humidity_pct(sz)),
+                pressure_pa=float(atmosphere.pressure_pa(sz)),
+                warn_validity=True,
+            )
+            air_abs = np.asarray(alpha_z, dtype=np.float64) * dist_3d
         else:
             n_seg = 16
             z_mids = np.linspace(sz, rz, n_seg + 1)

@@ -224,22 +224,19 @@ def plot_shadow_slice_2d(
     return fig
 
 
-def plot_upwind_downwind_section(
+def compute_upwind_downwind_physics(
     source_xyz: tuple[float, float, float],
     atmosphere: StratifiedAtmosphere,
     *,
     max_range_m: float = 600.0,
-    max_height_m: float = 100.0,
     n_display_rays: int = 15,
-    probe: ProbeResult | None = None,
     slice_config: ShadowZoneConfig | None = None,
-    title: str | None = None,
-    theme: ThemeMode = "light",
-    lang: Language = "en",
-) -> go.Figure:
-    """Plot a full signed vertical cross-section aligned with the wind axis (− Upwind | + Downwind)."""
-    pal = get_theme_palette(theme)
-    sx, sy, sz = source_xyz
+) -> tuple[ShadowZoneSlice, ShadowZoneSlice, tuple[RayPath, ...], tuple[RayPath, ...]]:
+    """Compute pure RK4 physics (slices + display rays) for the wind-axis 2-D section.
+
+    Independent of UI theme, language, and receiver probe position so callers can cache it cleanly.
+    """
+    _, _, sz = source_xyz
     downwind_az = atmosphere.wind.to_azimuth_deg
     upwind_az = (downwind_az + 180.0) % 360.0
 
@@ -268,6 +265,41 @@ def plot_upwind_downwind_section(
     )
     rays_up = tracer.trace_ray_fan(source_xyz, elev_up, launch_azimuth_deg=upwind_az, config=ray_cfg)
     rays_down = tracer.trace_ray_fan(source_xyz, elev_down, launch_azimuth_deg=downwind_az, config=ray_cfg)
+    return (upwind_slice, downwind_slice, rays_up, rays_down)
+
+
+def plot_upwind_downwind_section(
+    source_xyz: tuple[float, float, float],
+    atmosphere: StratifiedAtmosphere,
+    *,
+    max_range_m: float = 600.0,
+    max_height_m: float = 100.0,
+    n_display_rays: int = 15,
+    probe: ProbeResult | None = None,
+    slice_config: ShadowZoneConfig | None = None,
+    precomputed_physics: tuple[
+        ShadowZoneSlice, ShadowZoneSlice, tuple[RayPath, ...], tuple[RayPath, ...]
+    ]
+    | None = None,
+    title: str | None = None,
+    theme: ThemeMode = "light",
+    lang: Language = "en",
+) -> go.Figure:
+    """Plot a full signed vertical cross-section aligned with the wind axis (− Upwind | + Downwind)."""
+    pal = get_theme_palette(theme)
+    sx, sy, sz = source_xyz
+    downwind_az = atmosphere.wind.to_azimuth_deg
+
+    if precomputed_physics is not None:
+        upwind_slice, downwind_slice, rays_up, rays_down = precomputed_physics
+    else:
+        upwind_slice, downwind_slice, rays_up, rays_down = compute_upwind_downwind_physics(
+            source_xyz,
+            atmosphere,
+            max_range_m=max_range_m,
+            n_display_rays=n_display_rays,
+            slice_config=slice_config,
+        )
 
     fig = go.Figure()
 

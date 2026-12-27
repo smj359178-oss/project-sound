@@ -31,6 +31,7 @@ from src.shadow_zone import (
 from src.source import PointSoundSource, energetic_sum_db
 from src.ui.i18n import Language, ThemeMode, get_theme_palette, localize_warning, tr, tr_option
 from src.ui.plot_2d import (
+    compute_upwind_downwind_physics,
     plot_atmosphere_profiles,
     plot_probe_spectrum,
     plot_sensitivity_tornado,
@@ -549,49 +550,32 @@ def _cached_3d_scene_base(
 
 
 @st.cache_data(show_spinner=False, max_entries=16)
-def _cached_2d_wind_section(
+def _cached_2d_wind_physics(
     src_xyz: tuple[float, float, float],
     atm_params: tuple[object, ...],
     max_range: float,
-    max_height: float,
-    probe_xyz: tuple[float, float, float],
-    probe_in_shadow: bool,
-    theme: ThemeMode,
-    lang: Language,
 ) -> object:
+    """Cache pure RK4 2-D wind-axis slices & rays (independent of theme, lang, and probe)."""
     atm = _build_atmosphere(atm_params)
     sh_cfg = ShadowZoneConfig(max_range_m=max_range, n_range_samples=220, n_envelope_rays=52, dt_s=0.02)
-    # Build lightweight dummy probe for marker placement only (already computed & cached)
-    from src.core.schemas import ProbeResult
+    return compute_upwind_downwind_physics(
+        src_xyz, atm, max_range_m=max_range, slice_config=sh_cfg
+    )
 
-    z_arr = np.zeros(1, dtype=np.float64)
-    dx, dy = probe_xyz[0] - src_xyz[0], probe_xyz[1] - src_xyz[1]
-    hr = float(np.hypot(dx, dy))
-    az = float(np.degrees(np.arctan2(dy, dx)) % 360.0) if hr > 0.0 else 0.0
-    marker_probe = ProbeResult(
-        point_xyz=probe_xyz,
-        horizontal_range_m=hr,
-        azimuth_deg=az,
-        in_shadow_zone=probe_in_shadow,
-        shadow_boundary_height_m=None,
-        limiting_ray_dR_m=None,
-        limiting_ray_dX_m=None,
-        limiting_ray_lR_m=None,
-        free_field_spl_db=z_arr,
-        air_absorption_db=z_arr,
-        shadow_excess_db=None,
-        estimated_spl_db=z_arr,
+
+@st.cache_data(show_spinner=False, max_entries=24)
+def _cached_probe_slice(
+    src_xyz: tuple[float, float, float],
+    atm_params: tuple[object, ...],
+    az_deg_rounded: float,
+    slice_max: float,
+) -> object:
+    """Cache exact probe-azimuth vertical slice (independent of theme and lang)."""
+    atm = _build_atmosphere(atm_params)
+    slice_cfg = ShadowZoneConfig(
+        max_range_m=slice_max, n_range_samples=220, n_envelope_rays=52, dt_s=0.02
     )
-    return plot_upwind_downwind_section(
-        src_xyz,
-        atm,
-        max_range_m=max_range,
-        max_height_m=max_height,
-        probe=marker_probe,
-        slice_config=sh_cfg,
-        theme=theme,
-        lang=lang,
-    )
+    return ShadowZoneDetector(atm).detect_slice(src_xyz, az_deg_rounded, config=slice_cfg)
 
 
 def _rows_to_csv_bytes(rows: list[dict[str, object]]) -> bytes:
@@ -822,8 +806,6 @@ def main() -> None:
         st.error(f"⚠️ {tr(lang, 'sim_error_prefix')}: {exc}")
         st.stop()
 
-    sh_cfg = ShadowZoneConfig(max_range_m=max_range, n_range_samples=220, n_envelope_rays=52, dt_s=0.02)
-
     # KPI Banner
     st.markdown("")
     col1, col2, col3, col4 = st.columns(4)
@@ -855,25 +837,28 @@ def main() -> None:
     )
 
     with tab_3d:
-        base_scene = _cached_3d_scene_base(
-            src.position_xyz,
-            atm_params,
-            max_range,
-            max_height,
-        )
-        scene_data = {
-            **base_scene,
-            "probe": {
-                "x": round(probe.point_xyz[0], 1),
-                "y": round(probe.point_xyz[1], 1),
-                "z": round(probe.point_xyz[2], 1),
-                "in_shadow": bool(probe.in_shadow_zone),
-                "spl": round(energetic_sum_db(probe.estimated_spl_db), 1),
-                "range": round(probe.horizontal_range_m, 1),
-            },
-        }
-        html_3d = render_3d_viewport_html(scene_data, theme=theme, lang=lang, height_px=650)
-        _render_html_viewport(html_3d, height_px=660)
+        try:
+            base_scene = _cached_3d_scene_base(
+                src.position_xyz,
+                atm_params,
+                max_range,
+                max_height,
+            )
+            scene_data = {
+                **base_scene,
+                "probe": {
+                    "x": round(probe.point_xyz[0], 1),
+                    "y": round(probe.point_xyz[1], 1),
+                    "z": round(probe.point_xyz[2], 1),
+                    "in_shadow": bool(probe.in_shadow_zone),
+                    "spl": round(energetic_sum_db(probe.estimated_spl_db), 1),
+                    "range": round(probe.horizontal_range_m, 1),
+                },
+            }
+            html_3d = render_3d_viewport_html(scene_data, theme=theme, lang=lang, height_px=650)
+            _render_html_viewport(html_3d, height_px=660)
+        except AcousticSimulationError as exc:
+            st.error(f"⚠️ {tr(lang, 'sim_error_prefix')}: {exc}")
 
     with tab_2d:
         st.caption(f"💡 {tr(lang, 'scroll_tip')}")
@@ -884,62 +869,66 @@ def main() -> None:
         if view_mode == view_options[0] and abs(cross_m) > 1.0:
             st.info(tr(lang, "off_axis_info", cross=abs(cross_m)))
 
-        left, right = st.columns([2.6, 1.3], gap="medium")
-        with left:
-            if view_mode == view_options[0]:
-                fig_2d = _cached_2d_wind_section(
-                    src.position_xyz,
-                    atm_params,
-                    max_range,
-                    max_height,
-                    probe.point_xyz,
-                    probe.in_shadow_zone,
-                    theme,
-                    lang,
-                )
-            else:
-                slice_max = max(max_range, probe.horizontal_range_m * 1.12)
-                slice_cfg = ShadowZoneConfig(
-                    max_range_m=slice_max, n_range_samples=220, n_envelope_rays=52, dt_s=0.02
-                )
-                probe_slice = ShadowZoneDetector(atm).detect_slice(
-                    src.position_xyz, probe.azimuth_deg, config=slice_cfg
-                )
-                fig_2d = plot_shadow_slice_2d(
-                    probe_slice,
-                    src.position_xyz,
-                    probe=probe,
-                    max_height_m=max_height,
-                    theme=theme,
-                    lang=lang,
-                )
-            st.plotly_chart(fig_2d, width="stretch", config=PLOTLY_CONFIG)
-        with right:
-            fig_prof = plot_atmosphere_profiles(atm, max_height_m=max_height, theme=theme, lang=lang)
-            st.plotly_chart(fig_prof, width="stretch", config=PLOTLY_CONFIG)
+        try:
+            left, right = st.columns([2.6, 1.3], gap="medium")
+            with left:
+                if view_mode == view_options[0]:
+                    phys_2d = _cached_2d_wind_physics(src.position_xyz, atm_params, max_range)
+                    fig_2d = plot_upwind_downwind_section(
+                        src.position_xyz,
+                        atm,
+                        max_range_m=max_range,
+                        max_height_m=max_height,
+                        probe=probe,
+                        precomputed_physics=phys_2d,  # type: ignore[arg-type]
+                        theme=theme,
+                        lang=lang,
+                    )
+                else:
+                    slice_max = round(max(max_range, probe.horizontal_range_m * 1.12), 1)
+                    probe_slice = _cached_probe_slice(
+                        src.position_xyz, atm_params, round(probe.azimuth_deg, 2), slice_max
+                    )
+                    fig_2d = plot_shadow_slice_2d(
+                        probe_slice,  # type: ignore[arg-type]
+                        src.position_xyz,
+                        probe=probe,
+                        max_height_m=max_height,
+                        theme=theme,
+                        lang=lang,
+                    )
+                st.plotly_chart(fig_2d, width="stretch", config=PLOTLY_CONFIG)
+            with right:
+                fig_prof = plot_atmosphere_profiles(atm, max_height_m=max_height, theme=theme, lang=lang)
+                st.plotly_chart(fig_prof, width="stretch", config=PLOTLY_CONFIG)
+        except AcousticSimulationError as exc:
+            st.error(f"⚠️ {tr(lang, 'sim_error_prefix')}: {exc}")
 
     with tab_top:
         n_az = st.slider(tr(lang, "az_res"), 12, 72, 48, step=6)
-        td_map = _cached_topdown_map(
-            src.position_xyz,
-            atm_params,
-            rz,
-            n_az,
-            max_range,
-            160,
-            40,
-            0.025,
-        )
-        fig_top = plot_topdown_shadow_map(
-            td_map,
-            atm.wind.to_azimuth_deg,
-            wind_speed_10m_m_s=float(atm.wind.speed_m_s(10.0, warn_validity=False)),
-            max_range_m=max_range,
-            probe=probe,
-            theme=theme,
-            lang=lang,
-        )
-        st.plotly_chart(fig_top, width="stretch", config=PLOTLY_CONFIG)
+        try:
+            td_map = _cached_topdown_map(
+                src.position_xyz,
+                atm_params,
+                rz,
+                n_az,
+                max_range,
+                160,
+                40,
+                0.025,
+            )
+            fig_top = plot_topdown_shadow_map(
+                td_map,
+                atm.wind.to_azimuth_deg,
+                wind_speed_10m_m_s=float(atm.wind.speed_m_s(10.0, warn_validity=False)),
+                max_range_m=max_range,
+                probe=probe,
+                theme=theme,
+                lang=lang,
+            )
+            st.plotly_chart(fig_top, width="stretch", config=PLOTLY_CONFIG)
+        except AcousticSimulationError as exc:
+            st.error(f"⚠️ {tr(lang, 'sim_error_prefix')}: {exc}")
 
     with tab_probe:
         st.subheader(tr(lang, "probe_sub", rx=rx, ry=ry, rz=rz))
@@ -982,15 +971,18 @@ def main() -> None:
         v10_eff = float(atm.wind.speed_m_s(10.0, warn_validity=False))
         if src_z >= 25.0 and v10_eff >= 1.0 and atm.wind_config.profile_type in ("log_continuous", "log_clamped", "loglin"):
             est = estimate_upwind_caustic_and_shadow(v10_eff, z0, src_z, warn_validity=False)
-            st.info(
-                tr(
-                    lang,
-                    "caustic_info",
-                    start=est.upwind_start_range_m,
-                    width=est.spatial_extent_m,
-                    onset=est.approx_shadow_range_m,
+            if est.in_validity_range:
+                st.info(
+                    tr(
+                        lang,
+                        "caustic_info",
+                        start=est.upwind_start_range_m,
+                        width=est.spatial_extent_m,
+                        onset=est.approx_shadow_range_m,
+                    )
                 )
-            )
+            for w_msg in est.warnings:
+                st.warning(localize_warning(w_msg, lang))
 
         if probe.warnings:
             for msg in probe.warnings:
@@ -1005,26 +997,52 @@ def main() -> None:
         std_z0 = u_col4.slider(tr(lang, "std_z0"), 0, 50, 20, step=5) / 100.0
         std_t = u_col5.slider(tr(lang, "std_t"), 0.0, 5.0, 1.5, step=0.5)
 
-        if st.button(tr(lang, "run_lhs"), type="primary"):
-            with st.spinner(tr(lang, "lhs_spinner", n=n_lhs)):
-                u_res = analyze_probe_uncertainty(
-                    src,
-                    atm,
-                    (rx, ry, rz),
-                    uncertainty_config=UncertaintyConfig(
-                        n_samples=n_lhs,
-                        wind_speed_std_m_s=std_v,
-                        wind_direction_std_deg=std_dir,
-                        roughness_rel_std=std_z0,
-                        ground_temp_std_c=std_t,
-                    ),
-                    shadow_model=shadow_model,
-                    include_ground_effect=include_ground,
-                    ground_flow_resistivity_pa_s_m2=sigma_e,
-                    ground_model=ground_model,
-                    max_range_m=max_range,
-                )
+        lhs_param_key = (
+            src.position_xyz,
+            src_lw,
+            q_dir,
+            atm_params,
+            (rx, ry, rz),
+            shadow_model,
+            include_ground,
+            sigma_e,
+            ground_model,
+            max_range,
+            n_lhs,
+            std_v,
+            std_dir,
+            std_z0,
+            std_t,
+        )
 
+        if st.button(tr(lang, "run_lhs"), type="primary"):
+            try:
+                with st.spinner(tr(lang, "lhs_spinner", n=n_lhs)):
+                    u_res = analyze_probe_uncertainty(
+                        src,
+                        atm,
+                        (rx, ry, rz),
+                        uncertainty_config=UncertaintyConfig(
+                            n_samples=n_lhs,
+                            wind_speed_std_m_s=std_v,
+                            wind_direction_std_deg=std_dir,
+                            roughness_rel_std=std_z0,
+                            ground_temp_std_c=std_t,
+                        ),
+                        shadow_model=shadow_model,
+                        include_ground_effect=include_ground,
+                        ground_flow_resistivity_pa_s_m2=sigma_e,
+                        ground_model=ground_model,
+                        max_range_m=max_range,
+                    )
+                st.session_state["_lhs_result"] = u_res
+                st.session_state["_lhs_key"] = lhs_param_key
+            except AcousticSimulationError as exc:
+                st.error(f"⚠️ {tr(lang, 'sim_error_prefix')}: {exc}")
+
+        u_res_saved = st.session_state.get("_lhs_result")
+        if u_res_saved is not None and st.session_state.get("_lhs_key") == lhs_param_key:
+            u_res = u_res_saved
             k1, k2, k3, k4 = st.columns(4)
             k1.metric(tr(lang, "kpi_sh_prob"), f"{100.0 * u_res.shadow_probability:.1f} %")
             k2.metric(

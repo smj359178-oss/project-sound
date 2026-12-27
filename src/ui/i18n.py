@@ -460,6 +460,13 @@ def localize_warning(msg: str, lang: Language) -> str:
         return "تذکر فیزیکی: در وارونگی شدید شبانه نظریهٔ تشابه MOST تقریب لایهٔ سطحی معتدل است (Wilson et al. 2015)."
     if "ISO 9613-1 Clause 7.1" in msg:
         return "هشدار استاندارد ISO 9613-1: شرایط دما/رطوبت/فرکانس خارج از بازهٔ دقت ±10% استاندارد است."
+    if "Eq. (13) regression yielded non-negative" in msg:
+        return (
+            "هشدار اعتبار Gharbi (2026): در این ترکیب حدی (باد شدید/زبری بالا/منبع نسبتاً پایین)، "
+            "رگرسیون معادلهٔ ۱۳ از محدودهٔ برازش خلاف باد خارج شده و برآورد کانونی معتبر نیست."
+        )
+    if "outside validity range" in msg or "carries elevated uncertainty in Eq." in msg:
+        return f"هشدار اعتبار Gharbi (2026): پارامترهای ورودی در حاشیه یا خارج از دامنهٔ اعتبار رگرسیون هستند ({msg})."
     return msg
 
 

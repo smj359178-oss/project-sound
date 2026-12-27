@@ -19,7 +19,7 @@ from numpy.typing import NDArray
 from scipy.stats import norm, qmc, spearmanr
 
 from src.config.defaults import VON_KARMAN_K
-from src.core.exceptions import InvalidPhysicsInputError
+from src.core.exceptions import AcousticSimulationError, InvalidPhysicsInputError
 from src.propagation.ground_effect import GroundImpedanceModel
 from src.shadow_zone.attenuation import ShadowAttenuationMode, probe_receiver_point
 from src.shadow_zone.detector import (
@@ -200,57 +200,81 @@ def analyze_probe_uncertainty(
     dt_samples = u_cfg.ground_temp_std_c * z_norm[:, 3]
 
     n_freq = source.frequencies_hz.size
-    overall_spl = np.empty(u_cfg.n_samples, dtype=np.float64)
-    band_spl = np.empty((u_cfg.n_samples, n_freq), dtype=np.float64)
-    in_shadow_flags = np.zeros(u_cfg.n_samples, dtype=bool)
+    overall_spl_list: list[float] = []
+    band_spl_list: list[NDArray[np.float64]] = []
+    in_shadow_list: list[bool] = []
     onset_samples: list[float] = []
-    boundary_stack = np.zeros((u_cfg.n_samples, det_cfg.n_range_samples), dtype=np.float64)
+    boundary_list: list[NDArray[np.float64]] = []
+    valid_dv: list[float] = []
+    valid_ddir: list[float] = []
+    valid_z0: list[float] = []
+    valid_dt: list[float] = []
     ranges_grid = np.linspace(0.0, r_max, det_cfg.n_range_samples, dtype=np.float64)
 
     for i in range(u_cfg.n_samples):
-        pert_atm = _perturbed_atmosphere(
-            atmosphere,
-            float(dv_samples[i]),
-            float(ddir_samples[i]),
-            float(z0_factors[i]),
-            float(dt_samples[i]),
-        )
-        sl = ShadowZoneDetector(pert_atm).detect_slice(
-            source.position_xyz, az_deg, config=det_cfg
-        )
-        probe = probe_receiver_point(
-            source,
-            pert_atm,
-            (rx, ry, rz),
-            shadow_model=shadow_model,
-            detector_config=det_cfg,
-            include_ground_effect=include_ground_effect,
-            ground_flow_resistivity_pa_s_m2=ground_flow_resistivity_pa_s_m2,
-            ground_model=ground_model,
-            precomputed_slice=sl,
-        )
-        in_shadow_flags[i] = probe.in_shadow_zone
-        band_spl[i, :] = probe.estimated_spl_db
-        overall_spl[i] = energetic_sum_db(probe.estimated_spl_db)
+        try:
+            pert_atm = _perturbed_atmosphere(
+                atmosphere,
+                float(dv_samples[i]),
+                float(ddir_samples[i]),
+                float(z0_factors[i]),
+                float(dt_samples[i]),
+            )
+            sl = ShadowZoneDetector(pert_atm).detect_slice(
+                source.position_xyz, az_deg, config=det_cfg
+            )
+            probe = probe_receiver_point(
+                source,
+                pert_atm,
+                (rx, ry, rz),
+                shadow_model=shadow_model,
+                detector_config=det_cfg,
+                include_ground_effect=include_ground_effect,
+                ground_flow_resistivity_pa_s_m2=ground_flow_resistivity_pa_s_m2,
+                ground_model=ground_model,
+                precomputed_slice=sl,
+            )
+        except AcousticSimulationError:
+            # Skip unphysical extreme realizations (e.g. supersonic linear-wind tails)
+            continue
 
-        boundary_stack[i, :] = sl.boundary_heights_m
+        in_shadow_list.append(probe.in_shadow_zone)
+        band_spl_list.append(probe.estimated_spl_db)
+        overall_spl_list.append(energetic_sum_db(probe.estimated_spl_db))
+        boundary_list.append(sl.boundary_heights_m)
+        valid_dv.append(float(dv_samples[i]))
+        valid_ddir.append(float(ddir_samples[i]))
+        valid_z0.append(float(z0_factors[i]))
+        valid_dt.append(float(dt_samples[i]))
+
         onset = shadow_onset_range_at_height(sl, rz)
         if onset is not None:
             onset_samples.append(onset)
+
+    n_valid = len(overall_spl_list)
+    if n_valid < 2:
+        raise AcousticSimulationError(
+            "Insufficient physically valid LHS realizations (extreme wind/temperature regime)."
+        )
+
+    overall_spl = np.asarray(overall_spl_list, dtype=np.float64)
+    band_spl = np.vstack(band_spl_list)
+    in_shadow_flags = np.asarray(in_shadow_list, dtype=bool)
+    boundary_stack = np.vstack(boundary_list)
 
     onset_p10 = float(np.percentile(onset_samples, 10)) if onset_samples else None
     onset_p50 = float(np.percentile(onset_samples, 50)) if onset_samples else None
     onset_p90 = float(np.percentile(onset_samples, 90)) if onset_samples else None
 
     sensitivities = {
-        "Wind Speed": _safe_spearman(dv_samples, overall_spl),
-        "Wind Direction": _safe_spearman(ddir_samples, overall_spl),
-        "Surface Roughness (z0)": _safe_spearman(z0_factors, overall_spl),
-        "Ground Temperature": _safe_spearman(dt_samples, overall_spl),
+        "Wind Speed": _safe_spearman(np.asarray(valid_dv, dtype=np.float64), overall_spl),
+        "Wind Direction": _safe_spearman(np.asarray(valid_ddir, dtype=np.float64), overall_spl),
+        "Surface Roughness (z0)": _safe_spearman(np.asarray(valid_z0, dtype=np.float64), overall_spl),
+        "Ground Temperature": _safe_spearman(np.asarray(valid_dt, dtype=np.float64), overall_spl),
     }
 
     return UncertaintyResult(
-        n_samples=u_cfg.n_samples,
+        n_samples=n_valid,
         shadow_probability=float(np.mean(in_shadow_flags)),
         overall_spl_samples_db=overall_spl,
         overall_spl_mean_db=float(np.mean(overall_spl)),

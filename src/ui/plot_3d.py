@@ -269,7 +269,12 @@ def compute_3d_scene_data(
 
     return {
         "source": {"x": round(sx, 1), "y": round(sy, 1), "z": round(sz, 1)},
-        "domain": {"r_max": round(r_max, 1), "z_max": round(z_max, 1), "t_max": round(t_max, 3)},
+        "domain": {
+            "r_max": round(r_max, 1),
+            "z_max": round(z_max, 1),
+            "z_dome_clip": round(z_dome_clip, 1),
+            "t_max": round(t_max, 3),
+        },
         "wind": {
             "v10": v10,
             "az_deg": round(wind_az, 1),
@@ -628,6 +633,7 @@ def render_3d_viewport_html(
   const sx = DATA.source.x, sy = DATA.source.y, sz = DATA.source.z;
   const rMax = DATA.domain.r_max;
   const zMax = DATA.domain.z_max;
+  const zDomeClip = DATA.domain.z_dome_clip || (zMax * 1.40);
   const tMax = DATA.domain.t_max;
 
   // Fixed World Coordinate Frame: keep camera & world grid anchored to (0, 0) when source is
@@ -1132,8 +1138,8 @@ def render_3d_viewport_html(
             const avgY = 0.25 * (g00.y + g01.y + g11.y + g10.y);
             const avgR = Math.hypot(avgX - sx, avgY - sy);
 
-            // Smooth altitude & outer-range feathering eliminates jagged clipping notches
-            const zFade = avgZ <= 0.85 * zMax ? 1.0 : Math.max(0.0, 1.0 - (avgZ - 0.85 * zMax) / (0.45 * zMax));
+            // Smooth altitude & outer-range feathering relative to true zDomeClip eliminates invisible cap clipping
+            const zFade = avgZ <= 0.76 * zDomeClip ? 1.0 : Math.max(0.0, 1.0 - (avgZ - 0.76 * zDomeClip) / (0.24 * zDomeClip));
             const rFade = avgR <= 0.88 * rMax ? 1.0 : Math.max(0.0, 1.0 - (avgR - 0.88 * rMax) / (0.14 * rMax));
             const edgeFade = zFade * rFade;
             if (edgeFade <= 0.02) continue;

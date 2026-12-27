@@ -160,3 +160,75 @@ class TestUIPlotsAndEndToEnd:
         assert len(saved) == 4
         for path in saved:
             assert path.is_file() and path.stat().st_size > 1000
+
+    def test_stratified_air_absorption_continuous_at_equal_source_receiver_height(self) -> None:
+        atm_inv = StratifiedAtmosphere(
+            AtmosphereConfig(
+                temp_profile_type="linear",
+                ground_temp_c=5.0,
+                temp_gradient_k_m=0.08,
+                relative_humidity_pct=60.0,
+            ),
+            WindConfig(profile_type="zero"),
+        )
+        src = PointSoundSource(SourceConfig((0.0, 0.0, 75.0), 105.0, np.array([1000.0, 8000.0])))
+        p_eq = probe_receiver_point(src, atm_inv, (250.0, 0.0, 75.0))
+        p_near = probe_receiver_point(src, atm_inv, (250.0, 0.0, 75.001))
+        assert np.allclose(p_eq.air_absorption_db, p_near.air_absorption_db, atol=0.05)
+
+    def test_normal_incidence_ground_effect_and_log_clamped_warning(self) -> None:
+        atm = StratifiedAtmosphere(
+            AtmosphereConfig(roughness_length_m=1.2),
+            WindConfig(profile_type="log_clamped", speed_ref_m_s=8.0, roughness_length_m=1.2),
+        )
+        src_vert = PointSoundSource(SourceConfig((0.0, 0.0, 5.0), 105.0, np.array([250.0, 1000.0])))
+        p_vert = probe_receiver_point(src_vert, atm, (0.0, 0.0, 20.0))
+        assert p_vert.ground_effect_db is not None
+        assert np.all(np.isfinite(p_vert.ground_effect_db))
+
+        src_low = PointSoundSource(SourceConfig((0.0, 0.0, 0.5), 105.0, np.array([500.0, 1000.0])))
+        p_low = probe_receiver_point(src_low, atm, (-200.0, 0.0, 2.0))
+        assert any("zero-wind clamped layer" in w for w in p_low.warnings)
+
+    def test_3d_dome_clip_single_pulse_localization_and_lhs_supersonic_guard(self) -> None:
+        from src.shadow_zone import UncertaintyConfig, analyze_probe_uncertainty
+        from src.ui.i18n import localize_warning
+        from src.ui.plot_2d import compute_upwind_downwind_physics
+
+        atm = StratifiedAtmosphere(
+            AtmosphereConfig(temp_profile_type="constant", ground_temp_c=15.0),
+            WindConfig(profile_type="log_continuous", speed_ref_m_s=6.0),
+        )
+        scene = compute_3d_scene_data(
+            (0.0, 0.0, 5.0), atm, max_range_m=600.0, max_height_m=100.0, n_wave_azimuths=16, n_time_samples=12
+        )
+        assert "z_dome_clip" in scene["domain"]
+        assert float(scene["domain"]["z_dome_clip"]) > float(scene["domain"]["z_max"])
+        html = render_3d_viewport_html(scene, theme="light", lang="en")
+        assert "btn-pulse" in html
+        assert "zDomeClip" in html
+
+        phys = compute_upwind_downwind_physics((0.0, 0.0, 5.0), atm, max_range_m=400.0, n_display_rays=7)
+        fig = plot_upwind_downwind_section(
+            (0.0, 0.0, 5.0), atm, max_range_m=400.0, precomputed_physics=phys, theme="dark", lang="fa"
+        )
+        assert len(fig.data) >= 10
+
+        assert "Gharbi (2026)" in localize_warning("Eq. (13) regression yielded non-negative d_L,crit=+174.4 m", "fa")
+        assert "هافمن" in localize_warning("Hofmann & Heutschi (2005) validity notice: Table I range [50, 2000] Hz", "fa")
+
+        # Extreme linear-wind LHS regime where tail samples reach supersonic speed must not crash
+        atm_ext = StratifiedAtmosphere(
+            AtmosphereConfig(temp_profile_type="constant", ground_temp_c=15.0),
+            WindConfig(profile_type="linear", speed_ref_m_s=18.0, ref_height_m=10.0),
+        )
+        src_ext = PointSoundSource(SourceConfig((0.0, 0.0, 140.0), 105.0, np.array([500.0, 1000.0])))
+        u_res = analyze_probe_uncertainty(
+            src_ext,
+            atm_ext,
+            (-250.0, 0.0, 2.0),
+            uncertainty_config=UncertaintyConfig(n_samples=12, wind_speed_std_m_s=4.0, seed=42),
+            max_range_m=400.0,
+        )
+        assert u_res.n_samples >= 2
+        assert np.isfinite(u_res.overall_spl_mean_db)
