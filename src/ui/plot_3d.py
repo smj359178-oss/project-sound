@@ -65,7 +65,7 @@ def compute_3d_scene_data(
     tracer = AtmosphericRayTracer(atmosphere)
     c0 = max(100.0, float(atmosphere.sound_speed_m_s(sz)))
     t_max = r_max / c0
-    z_dome_clip = z_max * 1.28
+    z_dome_clip = max(z_max * 1.40, r_max * 0.36)
 
     ray_cfg_bounce = RayTraceConfig(
         dt_s=max(0.02, t_max / 64.0),
@@ -311,6 +311,8 @@ def render_3d_viewport_html(
     ui_text = {
         "play": "پخش" if is_fa else "Play",
         "pause": "توقف" if is_fa else "Pause",
+        "pulse_single": "تک‌پالس" if is_fa else "1× Pulse",
+        "pulse_double": "پیوسته ۲×" if is_fa else "2× Pulses",
         "cam_iso": "نمای ۳بعدی" if is_fa else "3-D Orbit",
         "cam_side": "نمای بغل" if is_fa else "Side View",
         "cam_top": "دید از بالا" if is_fa else "Top View",
@@ -561,6 +563,7 @@ def render_3d_viewport_html(
       <input id="time-slider" type="range" min="0" max="1000" value="350" />
       <span id="time-readout">0.00 s</span>
       <button id="btn-speed" class="btn">1.0×</button>
+      <button id="btn-pulse" class="btn"></button>
     </div>
 
     <div class="ctrl-group">
@@ -653,6 +656,7 @@ def render_3d_viewport_html(
     playing: true,
     phase: 0.32,
     speedMult: 1.0,
+    singlePulse: true,
     showWaves: true,
     showWind: true,
     showShadow: true,
@@ -662,8 +666,19 @@ def render_3d_viewport_html(
   // UI Buttons & Sliders
   const btnPlay = document.getElementById("btn-play");
   const btnSpeed = document.getElementById("btn-speed");
+  const btnPulse = document.getElementById("btn-pulse");
   const slider = document.getElementById("time-slider");
   const timeReadout = document.getElementById("time-readout");
+
+  function syncPulseBtn() {{
+    btnPulse.textContent = state.singlePulse ? UI.pulse_single : UI.pulse_double;
+    btnPulse.classList.toggle("active", state.singlePulse);
+  }}
+  syncPulseBtn();
+  btnPulse.addEventListener("click", () => {{
+    state.singlePulse = !state.singlePulse;
+    syncPulseBtn();
+  }});
 
   function syncPlayBtn() {{
     btnPlay.textContent = state.playing ? `⏸ ${{UI.pause}}` : `▶ ${{UI.play}}`;
@@ -1093,15 +1108,14 @@ def render_3d_viewport_html(
       }}
     }}
 
-    // 2) Live Expanding 3-D Acoustic Wavefront Domes (2 clean staggered hemispherical pulses)
+    // 2) Live Expanding 3-D Acoustic Wavefront Domes (Single-pulse synced to timeReadout, or 2x staggered)
     if (state.showWaves) {{
-      const pulses = [
-        {{ p: state.phase, lead: true }},
-        {{ p: (state.phase + 0.5) % 1.0, lead: false }},
-      ];
+      const pulses = state.singlePulse
+        ? [{{ p: state.phase, lead: true }}]
+        : [{{ p: state.phase, lead: true }}, {{ p: (state.phase + 0.5) % 1.0, lead: false }}];
       for (const pulse of pulses) {{
-        if (pulse.p < 0.025) continue;
-        const fade = Math.pow(Math.sin(Math.PI * pulse.p), 0.60) * (1.0 - 0.25 * pulse.p);
+        if (pulse.p < 0.02) continue;
+        const fade = Math.pow(Math.sin(Math.PI * pulse.p), 0.55) * (1.0 - 0.22 * pulse.p);
         const grid = sampleWaveGrid(pulse.p);
 
         for (let ia = 0; ia < nAz; ia++) {{
@@ -1119,15 +1133,16 @@ def render_3d_viewport_html(
             const avgR = Math.hypot(avgX - sx, avgY - sy);
 
             // Smooth altitude & outer-range feathering eliminates jagged clipping notches
-            const zFade = avgZ <= 0.78 * zMax ? 1.0 : Math.max(0.0, 1.0 - (avgZ - 0.78 * zMax) / (0.36 * zMax));
+            const zFade = avgZ <= 0.85 * zMax ? 1.0 : Math.max(0.0, 1.0 - (avgZ - 0.85 * zMax) / (0.45 * zMax));
             const rFade = avgR <= 0.88 * rMax ? 1.0 : Math.max(0.0, 1.0 - (avgR - 0.88 * rMax) / (0.14 * rMax));
             const edgeFade = zFade * rFade;
             if (edgeFade <= 0.02) continue;
 
             const avgD = 0.25 * (g00.p.d + g01.p.d + g11.p.d + g10.p.d);
             const zFrac = Math.min(1, avgZ / Math.max(zMax, 1));
-            const baseAlpha = (pulse.lead ? 0.22 : 0.11) * fade * edgeFade;
-            const strokeAlpha = (pulse.lead ? 0.50 : 0.22) * fade * edgeFade;
+            const baseAlpha = (pulse.lead ? 0.23 : 0.11) * fade * edgeFade;
+            const strokeAlpha = (pulse.lead ? 0.52 : 0.22) * fade * edgeFade;
+            const isGroundKiss = ie === 0 && (g00.z < 2.2 && g10.z < 2.2);
 
             prims.push({{
               d: avgD,
@@ -1136,9 +1151,11 @@ def render_3d_viewport_html(
               fill: UI.is_dark
                 ? `rgba(${{Math.round(6 + 50 * zFrac)}}, ${{Math.round(230 - 45 * zFrac)}}, 255, ${{baseAlpha.toFixed(3)}})`
                 : `rgba(${{Math.round(2 + 12 * zFrac)}}, ${{Math.round(132 + 40 * zFrac)}}, 215, ${{baseAlpha.toFixed(3)}})`,
-              stroke: ie === 0
-                ? (UI.is_dark ? `rgba(0, 245, 212, ${{(strokeAlpha * 1.45).toFixed(3)}})` : `rgba(3, 105, 161, ${{(strokeAlpha * 1.35).toFixed(3)}})`)
-                : (UI.is_dark ? `rgba(56, 189, 248, ${{(strokeAlpha * 0.32).toFixed(3)}})` : `rgba(14, 165, 233, ${{(strokeAlpha * 0.30).toFixed(3)}})`),
+              stroke: isGroundKiss
+                ? (UI.is_dark ? `rgba(52, 211, 153, ${{(strokeAlpha * 1.6).toFixed(3)}})` : `rgba(2, 132, 199, ${{(strokeAlpha * 1.5).toFixed(3)}})`)
+                : (ie === 0
+                    ? (UI.is_dark ? `rgba(0, 245, 212, ${{(strokeAlpha * 1.35).toFixed(3)}})` : `rgba(3, 105, 161, ${{(strokeAlpha * 1.3).toFixed(3)}})`)
+                    : (UI.is_dark ? `rgba(56, 189, 248, ${{(strokeAlpha * 0.30).toFixed(3)}})` : `rgba(14, 165, 233, ${{(strokeAlpha * 0.28).toFixed(3)}})`)),
             }});
           }}
         }}

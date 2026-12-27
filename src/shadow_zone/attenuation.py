@@ -29,6 +29,7 @@ from src.shadow_zone.detector import (
     compute_limiting_ray_geometry,
     is_in_shadow,
 )
+from src.source.air_absorption import integrate_path_absorption_db
 from src.source.sound_source import PointSoundSource
 from src.wind.atmosphere import StratifiedAtmosphere
 
@@ -218,10 +219,40 @@ def probe_receiver_point(
         warnings.simplefilter("always", PhysicsValidityWarning)
 
         free_spl = source.free_field_spl_db(dist_3d)
-        air_abs = source.air_absorption_loss_db(dist_3d, atmosphere.atmosphere_config)
+        if atmosphere.atmosphere_config.temp_profile_type == "constant" or abs(rz - sz) < 1e-6:
+            air_abs = source.air_absorption_loss_db(dist_3d, atmosphere.atmosphere_config)
+        else:
+            n_seg = 16
+            z_mids = np.linspace(sz, rz, n_seg + 1)
+            z_mids = 0.5 * (z_mids[:-1] + z_mids[1:])
+            seg_lens = np.full(n_seg, dist_3d / n_seg, dtype=np.float64)
+            seg_temps = np.asarray(atmosphere.temperature_c(z_mids), dtype=np.float64)
+            seg_rhs = np.asarray(atmosphere.relative_humidity_pct(z_mids), dtype=np.float64)
+            seg_ps = np.asarray(atmosphere.pressure_pa(z_mids), dtype=np.float64)
+            air_abs = integrate_path_absorption_db(
+                source.frequencies_hz,
+                seg_lens,
+                seg_temps,
+                seg_rhs,
+                seg_ps,
+                warn_validity=True,
+            )
+
+        if (
+            atmosphere.wind_config.profile_type == "log_clamped"
+            and sz <= atmosphere.wind_config.roughness_length_m
+            and atmosphere.wind.speed_m_s(10.0, warn_validity=False) > 0.1
+        ):
+            warnings.warn(
+                f"Source height z_s={sz:.2f} m is within the zero-wind clamped layer "
+                f"(z <= z0={atmosphere.wind_config.roughness_length_m:.2f} m) of 'log_clamped'; "
+                "use 'log_continuous' for realistic near-ground refraction.",
+                PhysicsValidityWarning,
+                stacklevel=2,
+            )
 
         ground_db: NDArray[np.float64] | None = None
-        if include_ground_effect and horiz_r > 0.0:
+        if include_ground_effect and (horiz_r > 0.0 or (sz + rz) > 0.0):
             c0 = float(atmosphere.sound_speed_m_s(0.0))
             gr_res = two_ray_ground_effect_db(
                 source.frequencies_hz,

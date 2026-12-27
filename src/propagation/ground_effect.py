@@ -131,12 +131,16 @@ def two_ray_path_difference_m(
         raise InvalidPhysicsInputError("source_height_m", "must be finite and >= 0 m.")
     if not math.isfinite(hr) or hr < 0.0:
         raise InvalidPhysicsInputError("receiver_height_m", "must be finite and >= 0 m.")
-    if not math.isfinite(d) or d <= 0.0:
-        raise InvalidPhysicsInputError("horizontal_distance_m", "must be finite and > 0 m.")
+    if not math.isfinite(d) or d < 0.0:
+        raise InvalidPhysicsInputError("horizontal_distance_m", "must be finite and >= 0 m.")
+    if d == 0.0 and (hs + hr) <= 0.0:
+        raise InvalidPhysicsInputError(
+            "horizontal_distance_m", "cannot be 0 when both source and receiver are on the ground."
+        )
 
     r1 = math.hypot(d, hs - hr)
     r2 = math.hypot(d, hs + hr)
-    delta_r = 4.0 * hs * (hr / (r1 + r2))
+    delta_r = 4.0 * hs * (hr / (r1 + r2)) if (r1 + r2) > 0.0 else 0.0
     return (r1, r2, delta_r)
 
 
@@ -225,6 +229,10 @@ def two_ray_ground_effect_db(
     r1, r2, delta_r = two_ray_path_difference_m(
         source_height_m, receiver_height_m, horizontal_distance_m
     )
+    if r1 <= 0.0:
+        raise InvalidPhysicsInputError(
+            "horizontal_distance_m", "direct source-receiver distance must be > 0 m."
+        )
     q, rp = spherical_reflection_coefficient(
         f, z, source_height_m, receiver_height_m, horizontal_distance_m, speed_of_sound_m_s=c
     )

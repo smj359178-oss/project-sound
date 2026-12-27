@@ -22,6 +22,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "preset_standard": "Standard Wind (6 m/s)",
         "preset_turbine": "Elevated Source (75 m)",
         "preset_hofmann": "Hofmann Benchmark (2 m)",
+        "preset_inversion": "Night Inversion (+0.04 K/m)",
+        "atm_mode": "Atmosphere Model Mode",
+        "harm_wind_class": "Harmonoise Wind Class",
+        "harm_stab_class": "Harmonoise Stability Class",
+        "wilson_regime": "Wilson (2015) ABL Regime",
+        "wind_conv": "Wind Angle Convention",
+        "temp_grad": "Temp Gradient dT/dz [K/m]",
+        "ground_model": "Ground Impedance Model",
+        "download_spec_csv": "Download Spectrum (CSV)",
+        "download_lhs_csv": "Download LHS Samples (CSV)",
+        "sim_error_prefix": "Simulation input error",
         "sec_source": "1. Sound Source (3-D Position)",
         "sec_wind": "2. Wind & Atmosphere",
         "sec_ground": "3. Ground & Shadow Model",
@@ -148,6 +159,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "preset_standard": "باد استاندارد (۶ m/s)",
         "preset_turbine": "منبع مرتفع (۷۵ m)",
         "preset_hofmann": "آزمون هافمن (۲ m)",
+        "preset_inversion": "وارونگی شبانه (+0.04 K/m)",
+        "atm_mode": "حالت مدل اتمسفر",
+        "harm_wind_class": "کلاس باد Harmonoise",
+        "harm_stab_class": "کلاس پایداری Harmonoise",
+        "wilson_regime": "رژیم لایه مرزی Wilson (2015)",
+        "wind_conv": "قرارداد زاویه باد",
+        "temp_grad": "گرادیان دما dT/dz [K/m]",
+        "ground_model": "مدل امپدانس زمین",
+        "download_spec_csv": "دانلود جدول طیف (CSV)",
+        "download_lhs_csv": "دانلود نتایج عدم قطعیت (CSV)",
+        "sim_error_prefix": "خطای ورودی فیزیکی شبیه‌سازی",
         "sec_source": "۱. مشخصات و مکان منبع صوت (۳بعدی)",
         "sec_wind": "۲. باد و لایه‌بندی جو",
         "sec_ground": "۳. اثر زمین و مدل سایه",
@@ -263,6 +285,52 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 }
 
 OPTION_LABELS: dict[str, dict[str, dict[str, str]]] = {
+    "atm_mode": {
+        "en": {
+            "custom": "Custom Wind & Temp Profiles",
+            "harmonoise": "Harmonoise Classes (Defrance 2007)",
+            "wilson": "Wilson ABL Regimes (2015)",
+        },
+        "fa": {
+            "custom": "پروفیل دستی باد و دما",
+            "harmonoise": "کلاس‌های Harmonoise (Defrance 2007)",
+            "wilson": "رژیم‌های لایه مرزی Wilson (2015)",
+        },
+    },
+    "wilson_regime": {
+        "en": {
+            "high_wind_neutral": "High Wind — Neutral",
+            "low_wind_clear_day": "Low Wind — Clear Day (Unstable)",
+            "low_wind_cloudy": "Low Wind — Cloudy (Neutral)",
+            "low_wind_clear_night": "Low Wind — Clear Night (Inversion)",
+        },
+        "fa": {
+            "high_wind_neutral": "باد شدید — خنثی",
+            "low_wind_clear_day": "باد کم — روز آفتابی (ناپایدار)",
+            "low_wind_cloudy": "باد کم — ابری (خنثی)",
+            "low_wind_clear_night": "باد کم — شب صاف (وارونگی دما)",
+        },
+    },
+    "wind_conv": {
+        "en": {
+            "to": "Blows Toward (Math: 0°=+X)",
+            "from_meteo": "Blows From (Meteo: 270°=West→+X)",
+        },
+        "fa": {
+            "to": "جهت وزش به سمت (ریاضی: 0°=+X)",
+            "from_meteo": "جهت وزش از سمت (هواشناسی: 270°=غرب→+X)",
+        },
+    },
+    "ground_model": {
+        "en": {
+            "miki": "Miki (1990) — Passive Outdoor Soil",
+            "delany_bazley": "Delany & Bazley (1970)",
+        },
+        "fa": {
+            "miki": "مدل Miki (1990) — خاک فضای باز",
+            "delany_bazley": "مدل Delany & Bazley (1970)",
+        },
+    },
     "wind_profile": {
         "en": {
             "log_continuous": "Logarithmic Continuous (Realistic)",
@@ -361,6 +429,38 @@ def tr(lang: Language, key: str, **kwargs: object) -> str:
 def tr_option(lang: Language, group: str, code: str) -> str:
     """Translate a selectbox internal key into a localized display label."""
     return OPTION_LABELS.get(group, {}).get(lang, {}).get(code, code)
+
+
+def localize_warning(msg: str, lang: Language) -> str:
+    """Translate known backend PhysicsValidityWarning messages for Persian UI."""
+    if lang != "fa":
+        return msg
+    if "Hofmann & Heutschi (2005) D_met,f was calibrated over neutral soft field ground" in msg:
+        return (
+            "هشدار اعتبار هافمن (2005): ضرایب D_met,f روی زمین نرم مرجع (300 kPa·s/m²) کالیبره شده‌اند؛ "
+            "تغییر نوع زمین یا خاموش‌کردن اثر زمین می‌تواند دقت افت سایه را تغییر دهد."
+        )
+    if "Hofmann & Heutschi (2005) validity notice:" in msg:
+        parts: list[str] = []
+        if "200 m FDTD fit range" in msg:
+            parts.append("فاصلهٔ افقی dX از محدودهٔ ۲۰۰ متری برازش FDTD هافمن فراتر رفته است")
+        if "calibrated envelope" in msg:
+            parts.append("نسبت dR/lR از بازهٔ کالیبره‌شده (~0.08) بیشتر است")
+        if "Table I range [50, 2000] Hz" in msg:
+            parts.append("فرکانس‌های خارج از بازهٔ [50, 2000] Hz جدول I روی کران‌ها محدود شده‌اند")
+        return "هشدار اعتبار هافمن (2005): " + ("؛ ".join(parts) if parts else msg)
+    if "zero-wind clamped layer" in msg:
+        return (
+            "هشدار فیزیکی: ارتفاع منبع کمتر یا مساوی طول زبری z0 در پروفیل log_clamped است "
+            "(لایهٔ مصنوعی بدون باد). برای دقت نزدیک زمین از پروفیل «لگاریتمی پیوسته» استفاده کنید."
+        )
+    if "Harmonoise daytime loglin linearization valid" in msg:
+        return "هشدار اعتبار MOST: ارتفاع ارزیابی از سقف خطی‌سازی روزانه Harmonoise (0.5|L|) فراتر رفته و ترم خطی مهار شده است."
+    if "MOST similarity theory loses validity under strong nocturnal inversions" in msg:
+        return "تذکر فیزیکی: در وارونگی شدید شبانه نظریهٔ تشابه MOST تقریب لایهٔ سطحی معتدل است (Wilson et al. 2015)."
+    if "ISO 9613-1 Clause 7.1" in msg:
+        return "هشدار استاندارد ISO 9613-1: شرایط دما/رطوبت/فرکانس خارج از بازهٔ دقت ±10% استاندارد است."
+    return msg
 
 
 def get_theme_palette(theme: ThemeMode) -> dict[str, str]:
