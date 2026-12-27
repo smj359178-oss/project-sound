@@ -49,6 +49,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "wind_profile": "Wind Profile",
         "wind_speed": "Wind Speed at 10 m [m/s]",
         "wind_dir": "Wind Direction (blows toward) [deg]",
+        "wind_dir_from": "Wind Direction (blows from, meteo) [deg]",
         "roughness": "Aerodynamic Roughness (z0)",
         "temp_profile": "Temperature Profile",
         "ground_temp": "Ground Temperature [°C]",
@@ -190,6 +191,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "wind_profile": "نوع پروفیل باد",
         "wind_speed": "سرعت باد در ارتفاع ۱۰ متر [m/s]",
         "wind_dir": "جهت وزش باد (به سمت) [درجه]",
+        "wind_dir_from": "جهت وزش باد (از سمت / هواشناسی) [درجه]",
         "roughness": "زبری آیرودینامیکی سطح (z0)",
         "temp_profile": "پروفیل دما",
         "ground_temp": "دمای سطح زمین [°C]",
@@ -321,8 +323,8 @@ OPTION_LABELS: dict[str, dict[str, dict[str, str]]] = {
     },
     "wind_conv": {
         "en": {
-            "to": "Blows Toward (Math: 0°=+X)",
-            "from_meteo": "Blows From (Meteo: 270°=West→+X)",
+            "to": "Blows Toward (Math: 0°→+X)",
+            "from_meteo": "Blows From (Meteo: 270°→+X)",
         },
         "fa": {
             "to": "جهت وزش به سمت (ریاضی: 0°=+X)",
@@ -378,12 +380,12 @@ OPTION_LABELS: dict[str, dict[str, dict[str, str]]] = {
     "temp_profile": {
         "en": {
             "constant": "Isothermal (Constant)",
-            "linear": "Linear Adiabatic Lapse",
+            "linear": "Linear Temperature Gradient",
             "isa": "Standard Atmosphere (ISA)",
         },
         "fa": {
             "constant": "هم‌دما (ثابت)",
-            "linear": "گرادیان خطی آدیاباتیک",
+            "linear": "گرادیان خطی دما",
             "isa": "اتمسفر استاندارد (ISA)",
         },
     },

@@ -686,7 +686,8 @@ def main() -> None:
                 "wind_conv",
                 lang,
             )
-            wind_dir = st.slider(tr(lang, "wind_dir"), 0.0, 355.0, step=5.0, key="wind_dir")
+            wind_dir_lbl = tr(lang, "wind_dir_from") if wind_conv == "from_meteo" else tr(lang, "wind_dir")
+            wind_dir = st.slider(wind_dir_lbl, 0.0, 355.0, step=5.0, key="wind_dir")
             roughness_name = _localized_selectbox(
                 tr(lang, "roughness"),
                 "roughness",
