@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
-
+import pandas
 import numpy as np
 import streamlit as st
 
@@ -1094,10 +1094,25 @@ def main() -> None:
                 fig_sens = plot_sensitivity_tornado(u_res, theme=theme, lang=lang)
                 st.plotly_chart(fig_sens, width="stretch", config=PLOTLY_CONFIG)
 
-            lhs_rows = [
-                {"Sample": idx + 1, "Overall_SPL_dB": round(float(val), 3)}
-                for idx, val in enumerate(u_res.overall_spl_samples_db)
-            ]
+            lhs_rows = []
+            has_meta = u_res.sample_wind_speed_10m_m_s.size == u_res.overall_spl_samples_db.size
+            for idx, val in enumerate(u_res.overall_spl_samples_db):
+                if has_meta:
+                    onset_val = float(u_res.sample_onset_range_m[idx])
+                    lhs_rows.append(
+                        {
+                            "Sample": idx + 1,
+                            "Wind_Speed_10m_m_s": round(float(u_res.sample_wind_speed_10m_m_s[idx]), 2),
+                            "Wind_Dir_To_deg": round(float(u_res.sample_wind_direction_deg[idx]), 1),
+                            "Roughness_z0_m": round(float(u_res.sample_roughness_m[idx]), 4),
+                            "Ground_Temp_C": round(float(u_res.sample_ground_temp_c[idx]), 2),
+                            "In_Shadow": bool(u_res.sample_in_shadow[idx]),
+                            "Shadow_Onset_m": round(onset_val, 1) if np.isfinite(onset_val) else "",
+                            "Overall_SPL_dB": round(float(val), 3),
+                        }
+                    )
+                else:
+                    lhs_rows.append({"Sample": idx + 1, "Overall_SPL_dB": round(float(val), 3)})
             st.download_button(
                 label=tr(lang, "download_lhs_csv"),
                 data=_rows_to_csv_bytes(lhs_rows),

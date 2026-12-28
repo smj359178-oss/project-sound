@@ -232,3 +232,9 @@ class TestUIPlotsAndEndToEnd:
         )
         assert u_res.n_samples >= 2
         assert np.isfinite(u_res.overall_spl_mean_db)
+        assert u_res.sample_wind_speed_10m_m_s.size == u_res.n_samples
+        assert u_res.sample_wind_direction_deg.size == u_res.n_samples
+        assert u_res.sample_roughness_m.size == u_res.n_samples
+        assert u_res.sample_ground_temp_c.size == u_res.n_samples
+        assert u_res.sample_in_shadow.size == u_res.n_samples
+        assert u_res.sample_onset_range_m.size == u_res.n_samples

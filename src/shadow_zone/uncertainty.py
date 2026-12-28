@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -79,9 +79,15 @@ class UncertaintyResult:
     boundary_p50_m: NDArray[np.float64]
     boundary_p90_m: NDArray[np.float64]
     sensitivity_spearman: dict[str, float]
+    sample_wind_speed_10m_m_s: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
+    sample_wind_direction_deg: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
+    sample_roughness_m: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
+    sample_ground_temp_c: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
+    sample_in_shadow: NDArray[np.bool_] = field(default_factory=lambda: np.empty(0, dtype=bool))
+    sample_onset_range_m: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
 
     def __post_init__(self) -> None:
-        for field in (
+        for fname in (
             "overall_spl_samples_db",
             "band_spl_p10_db",
             "band_spl_p50_db",
@@ -90,10 +96,18 @@ class UncertaintyResult:
             "boundary_p10_m",
             "boundary_p50_m",
             "boundary_p90_m",
+            "sample_wind_speed_10m_m_s",
+            "sample_wind_direction_deg",
+            "sample_roughness_m",
+            "sample_ground_temp_c",
+            "sample_onset_range_m",
         ):
-            arr = np.asarray(getattr(self, field), dtype=np.float64).copy()
+            arr = np.asarray(getattr(self, fname), dtype=np.float64).copy()
             arr.flags.writeable = False
-            object.__setattr__(self, field, arr)
+            object.__setattr__(self, fname, arr)
+        sh_arr = np.asarray(self.sample_in_shadow, dtype=bool).copy()
+        sh_arr.flags.writeable = False
+        object.__setattr__(self, "sample_in_shadow", sh_arr)
 
 
 def _safe_spearman(x: NDArray[np.float64], y: NDArray[np.float64]) -> float:
@@ -209,6 +223,11 @@ def analyze_probe_uncertainty(
     valid_ddir: list[float] = []
     valid_z0: list[float] = []
     valid_dt: list[float] = []
+    sample_v10_list: list[float] = []
+    sample_dir_list: list[float] = []
+    sample_z0_list: list[float] = []
+    sample_temp_list: list[float] = []
+    sample_onset_all: list[float] = []
     ranges_grid = np.linspace(0.0, r_max, det_cfg.n_range_samples, dtype=np.float64)
 
     for i in range(u_cfg.n_samples):
@@ -246,8 +265,13 @@ def analyze_probe_uncertainty(
         valid_ddir.append(float(ddir_samples[i]))
         valid_z0.append(float(z0_factors[i]))
         valid_dt.append(float(dt_samples[i]))
+        sample_v10_list.append(float(pert_atm.wind.speed_m_s(10.0, warn_validity=False)))
+        sample_dir_list.append(float(pert_atm.wind.to_azimuth_deg))
+        sample_z0_list.append(float(pert_atm.wind_config.roughness_length_m))
+        sample_temp_list.append(float(pert_atm.temperature_c(0.0)))
 
         onset = shadow_onset_range_at_height(sl, rz)
+        sample_onset_all.append(float(onset) if onset is not None else math.nan)
         if onset is not None:
             onset_samples.append(onset)
 
@@ -293,4 +317,10 @@ def analyze_probe_uncertainty(
         boundary_p50_m=np.percentile(boundary_stack, 50, axis=0),
         boundary_p90_m=np.percentile(boundary_stack, 90, axis=0),
         sensitivity_spearman=sensitivities,
+        sample_wind_speed_10m_m_s=np.asarray(sample_v10_list, dtype=np.float64),
+        sample_wind_direction_deg=np.asarray(sample_dir_list, dtype=np.float64),
+        sample_roughness_m=np.asarray(sample_z0_list, dtype=np.float64),
+        sample_ground_temp_c=np.asarray(sample_temp_list, dtype=np.float64),
+        sample_in_shadow=in_shadow_flags,
+        sample_onset_range_m=np.asarray(sample_onset_all, dtype=np.float64),
     )
