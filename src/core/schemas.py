@@ -271,6 +271,27 @@ class AtmosphereConfig:
             raise InvalidPhysicsInputError("roughness_length_m", "must be > 0 m.")
         object.__setattr__(self, "roughness_length_m", z0)
 
+        object.__setattr__(
+            self,
+            "temp_scale_k",
+            _check_finite_scalar(self.temp_scale_k, "temp_scale_k"),
+        )
+        if self.monin_obukhov_length_m is not None:
+            mo_l = _check_finite_scalar(self.monin_obukhov_length_m, "monin_obukhov_length_m")
+            if mo_l == 0.0:
+                raise InvalidPhysicsInputError("monin_obukhov_length_m", "must be non-zero.")
+            object.__setattr__(self, "monin_obukhov_length_m", mo_l)
+
+        object.__setattr__(
+            self,
+            "log_temp_delta_k",
+            _check_finite_scalar(self.log_temp_delta_k, "log_temp_delta_k"),
+        )
+        lt_zr = _check_finite_scalar(self.log_temp_ref_height_m, "log_temp_ref_height_m")
+        if lt_zr <= 0.0:
+            raise InvalidPhysicsInputError("log_temp_ref_height_m", "must be > 0 m.")
+        object.__setattr__(self, "log_temp_ref_height_m", lt_zr)
+
         if self.temp_profile_type == "tabulated":
             if self.tabulated_heights_m is None or self.tabulated_temps_c is None:
                 raise InvalidPhysicsInputError(

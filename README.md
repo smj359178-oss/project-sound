@@ -1,7 +1,7 @@
 # Project Sound — 3-D Outdoor Acoustic Propagation & Shadow-Zone Simulator
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Tests-62%20Passed-16a34a)](#verification--validation)
+[![Tests](https://img.shields.io/badge/Tests-73%20Passed-16a34a)](#verification--validation)
 [![GFPE Validation](https://img.shields.io/badge/GFPE%20Validation-5%2F5%20Pass-0284c7)](#verification--validation)
 [![Release](https://img.shields.io/badge/Release-v1.0.0-6366f1)](https://github.com/smj359178-oss/project-sound/releases/tag/v1.0.0)
 
@@ -113,7 +113,7 @@ project-sound/
 │       ├── plot_topdown.py              # Plotly 360° top-down polar shadow-zone map
 │       ├── plot_3d.py                   # Zero-CDN 60-FPS HTML5 Canvas 3-D wavefront & shadow viewport
 │       └── i18n.py                      # Bilingual English (LTR) / Persian (RTL) string tables
-├── tests/                               # 62 automated unit, physics-invariant, and UI regression tests
+├── tests/                               # 73 automated unit, physics-invariant, chaos, and UI regression tests
 ├── validation/
 │   └── validate_independent.py          # Tier 1 analytical/ISO + Tier 2 full-wave GFPE benchmark suite
 └── docs/
@@ -312,7 +312,7 @@ python validation/validate_independent.py
 
 | Benchmark | Description | Measured Result | Acceptance Target | Status |
 | :---: | :--- | :--- | :--- | :---: |
-| `pytest` | Unit, physics invariants, UI & edge-case suite | **62 / 62 passed** | 100% pass | **PASS** |
+| `pytest` | Unit, physics invariants, chaos, symmetry & UI suite | **73 / 73 passed** | 100% pass | **PASS** |
 | `T1-ISO` | ISO 9613-1 Table 1 (`10 °C`, `70% RH`, `1 kHz`) | `3.658 dB/km` (`0.06%` err) | `3.66 dB/km` (`±0.4%`) | **PASS** |
 | `T1-RAY` | Pierce-RK4 vs. exact circular arc & linear shadow | Ray `1.33e-10 m` · Shadow `0.00 m` · Disp `1.2e-16` | `< 1e-4 m`, `< 0.5 m` | **PASS** |
 | `T2-WVP` | Weyl–VdP ground effect vs. full-wave GFPE (`400 Hz`) | `MAE = 0.004 dB` (`50–250 m`) | `< 0.50 dB` | **PASS** |

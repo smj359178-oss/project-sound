@@ -612,7 +612,7 @@ def run_all_validations(output_dir: Path = Path("outputs")) -> list[ValidationCh
         [
             "",
             "## Physical Interpretation",
-            f"- **Homogeneous Ground Effect (`T2-WVP`):** `project-sound`'s spherical-wave Weyl-Van der Pol engine matches the third-party full-wave GFPE solver inside the 400 Hz soft-ground interference notch across `50..250 m` with MAE = `{mae_ground_db:.3f} dB`.",
+            f"- **Homogeneous Ground Effect (`T2-WVP`):** `project-sound`'s spherical-wave Weyl-Van der Pol engine matches `{gfpe_g400.backend}` inside the 400 Hz soft-ground interference notch across `50..250 m` with MAE = `{mae_ground_db:.3f} dB`.",
             f"- **Shadow Boundary Geometry (`T2-SHG`):** The 3-D Pierce-RK4 lower envelope predicts shadow onset at `{onset_2m:.1f} m` (`z_r = 2 m`), matching Hofmann & Heutschi (2005, Sec. 3, ~60 m) and sitting directly on the sharp energy cliff of the 800 Hz GFPE wave field (`{gfpe_drop_200:.1f} dB` drop at `200 m`).",
             "- **Turbulence Scattering (`T2-ASY`):** Because GFPE solves a laminar (non-turbulent) atmosphere, its deep-shadow drop exceeds the real turbulent atmosphere. `project-sound`'s `hofmann_2005` mode includes FDTD-calibrated turbulence scattering, producing physically realistic upwind/downwind asymmetry (`project-sound < GFPE`).",
             f"- **Visual Artifact:** Open `{overlay_path.as_posix()}` in any browser to inspect the full-wave overlay.",

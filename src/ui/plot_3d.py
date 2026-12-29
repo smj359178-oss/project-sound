@@ -100,15 +100,17 @@ def compute_3d_scene_data(
     ray_stride = max(1, n_az // 8)
     ray_el_pick = sorted({0, max(1, n_el // 4), max(2, n_el // 2), max(3, (3 * n_el) // 4)})
 
+    z_col_check = np.concatenate(([0.0], np.geomspace(0.05, max(sz, 100.0), 28)))
     for ia, az in enumerate(az_grid):
         az_f = float(az)
         cos_rel = math.cos(math.radians(az_f - wind_az))
         theta_tan = _compute_grazing_elevation_deg(atmosphere, sz, az_f)
-        # Check if this azimuth has upward refraction (negative c_eff gradient near ground)
-        grad_near = float(
-            atmosphere.effective_sound_speed_gradient_per_s(max(sz, 2.0), az_f, warn_validity=False)
+        # Check upward refraction across the full vertical column (matching detector.py)
+        grads_col = np.asarray(
+            atmosphere.effective_sound_speed_gradient_per_s(z_col_check, az_f, warn_validity=False),
+            dtype=np.float64,
         )
-        is_upward_refracting = grad_near < -1e-6
+        is_upward_refracting = bool(np.any(grads_col < -1e-6))
 
         if is_upward_refracting:
             # Start right above the limiting grazing ray so the wavefront peels cleanly over the shadow canopy
@@ -344,8 +346,8 @@ def render_3d_viewport_html(
         "is_fa": is_fa,
     }
 
-    payload_json = json.dumps(scene_data, separators=(",", ":"))
-    ui_json = json.dumps(ui_text, ensure_ascii=False)
+    payload_json = json.dumps(scene_data, separators=(",", ":"), allow_nan=False)
+    ui_json = json.dumps(ui_text, ensure_ascii=False, allow_nan=False)
 
     bg_top = "#070d19" if is_dark else "#eef4fa"
     bg_bot = "#0e1a30" if is_dark else "#f8fafc"

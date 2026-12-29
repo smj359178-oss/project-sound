@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import csv
 import io
-import pandas
 import numpy as np
 import streamlit as st
 
@@ -253,9 +252,16 @@ def _inject_theme_and_direction_css(theme: ThemeMode, lang: Language) -> None:
     st.markdown(
         f"""
         <style>
-        .stApp, [data-testid="stAppViewContainer"] {{
+        :root, .stApp, [data-testid="stAppViewContainer"] {{
+            --text-color: {pal['text']};
+            --background-color: {pal['paper_bg']};
+            --secondary-background-color: {pal['sidebar_bg']};
             background-color: {pal['paper_bg']} !important;
             color: {pal['text']} !important;
+        }}
+        [data-testid="stSliderTickBarMin"],
+        [data-testid="stSliderTickBarMax"] {{
+            color: {pal['muted']} !important;
         }}
 
         [data-testid="stHeader"] {{
@@ -531,11 +537,13 @@ def _cached_3d_scene_base(
     max_range: float,
     max_height: float,
 ) -> dict[str, object]:
-    """Cached 3-D wavefield & shadow canopy (independent of probe height rz)."""
+    """Cached 3-D wavefield & shadow canopy (independent of probe height rz;
+    compute_3d_scene_data uses only per-slice touchdown_range_m and boundary_heights_m).
+    """
     atm = _build_atmosphere(atm_params)
     td_3d = ShadowZoneDetector(atm).detect_topdown_map(
         src_xyz,
-        receiver_height_m=2.0,
+        receiver_height_m=2.0,  # placeholder: 3-D canopy mesh is independent of receiver height
         n_azimuths=36,
         config=ShadowZoneConfig(max_range_m=max_range, n_range_samples=100, n_envelope_rays=34, dt_s=0.03),
     )
@@ -1083,6 +1091,16 @@ def main() -> None:
                 if u_res.onset_range_p10_m is not None and u_res.onset_range_p90_m is not None
                 else tr(lang, "no_shadow"),
             )
+            n_onset = int(getattr(u_res, "n_onset_samples", u_res.n_samples))
+            if 0 < n_onset < u_res.n_samples:
+                st.caption(
+                    tr(
+                        lang,
+                        "lhs_onset_cond_note",
+                        k=n_onset,
+                        n=u_res.n_samples,
+                    )
+                )
 
             p_left, p_right = st.columns([2.2, 1.3], gap="medium")
             with p_left:
@@ -1095,7 +1113,8 @@ def main() -> None:
                 st.plotly_chart(fig_sens, width="stretch", config=PLOTLY_CONFIG)
 
             lhs_rows = []
-            has_meta = u_res.sample_wind_speed_10m_m_s.size == u_res.overall_spl_samples_db.size
+            v10_meta = getattr(u_res, "sample_wind_speed_10m_m_s", None)
+            has_meta = v10_meta is not None and v10_meta.size == u_res.overall_spl_samples_db.size
             for idx, val in enumerate(u_res.overall_spl_samples_db):
                 if has_meta:
                     onset_val = float(u_res.sample_onset_range_m[idx])

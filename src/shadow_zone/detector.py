@@ -318,7 +318,20 @@ class ShadowZoneDetector:
         ranges = np.linspace(0.0, cfg.max_range_m, cfg.n_range_samples, dtype=np.float64)
 
         z_check_top = max(zs, 100.0)
-        z_check = np.concatenate(([0.0], np.geomspace(0.05, z_check_top, 40)))
+        extra_z: list[NDArray[np.float64]] = []
+        w_tab = self._atm.wind_config.tabulated_heights_m
+        if w_tab is not None and w_tab.size >= 2:
+            z_check_top = max(z_check_top, float(w_tab[-1]))
+            extra_z.append(w_tab)
+            extra_z.append(0.5 * (w_tab[:-1] + w_tab[1:]))
+        t_tab = self._atm.atmosphere_config.tabulated_heights_m
+        if t_tab is not None and t_tab.size >= 2:
+            z_check_top = max(z_check_top, float(t_tab[-1]))
+            extra_z.append(t_tab)
+            extra_z.append(0.5 * (t_tab[:-1] + t_tab[1:]))
+
+        base_z = np.concatenate(([0.0], np.geomspace(0.05, z_check_top, 48)))
+        z_check = np.unique(np.concatenate([base_z, *extra_z])) if extra_z else base_z
         grads = np.asarray(
             self._atm.effective_sound_speed_gradient_per_s(z_check, az, warn_validity=False),
             dtype=np.float64,

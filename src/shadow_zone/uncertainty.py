@@ -85,6 +85,7 @@ class UncertaintyResult:
     sample_ground_temp_c: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
     sample_in_shadow: NDArray[np.bool_] = field(default_factory=lambda: np.empty(0, dtype=bool))
     sample_onset_range_m: NDArray[np.float64] = field(default_factory=lambda: np.empty(0, dtype=np.float64))
+    n_onset_samples: int = 0
 
     def __post_init__(self) -> None:
         for fname in (
@@ -123,14 +124,25 @@ def _perturbed_atmosphere(
     ddir_deg: float,
     z0_factor: float,
     dt_c: float,
-) -> StratifiedAtmosphere:
-    """Create a physically valid perturbed StratifiedAtmosphere copy."""
+) -> tuple[StratifiedAtmosphere, float, float, float, float]:
+    """Create a physically valid perturbed StratifiedAtmosphere copy and realized deltas.
+
+    Returns:
+        (perturbed_atmosphere, eff_dv, eff_ddir, eff_z0, eff_dt) where inactive inputs
+        for the chosen profile (e.g. wind='zero' or temp='isa') report exact zero spread
+        to prevent spurious Spearman rank correlations.
+    """
     w_cfg = base.wind_config
     a_cfg = base.atmosphere_config
 
     new_z0 = max(1e-4, w_cfg.roughness_length_m * z0_factor)
     new_atm_z0 = max(1e-4, a_cfg.roughness_length_m * z0_factor)
     new_dir = (w_cfg.direction_deg + ddir_deg) % 360.0
+
+    base_v10 = float(base.wind.speed_m_s(10.0, warn_validity=False))
+    eff_dv = 0.0
+    eff_ddir = 0.0
+    eff_z0 = 0.0
 
     if w_cfg.profile_type == "zero":
         new_w_cfg = w_cfg
@@ -142,6 +154,8 @@ def _perturbed_atmosphere(
             direction_deg=new_dir,
             roughness_length_m=new_z0,
         )
+        eff_ddir = ddir_deg
+        eff_z0 = 0.0
     elif w_cfg.profile_type == "linear" and w_cfg.linear_gradient_per_s != 0.0:
         new_grad = w_cfg.linear_gradient_per_s + dv_m_s / max(w_cfg.ref_height_m, 1.0)
         new_w_cfg = dataclasses.replace(
@@ -150,8 +164,23 @@ def _perturbed_atmosphere(
             direction_deg=new_dir,
             roughness_length_m=new_z0,
         )
+        eff_ddir = ddir_deg
+        eff_z0 = 0.0
     elif w_cfg.friction_velocity_m_s is not None:
-        denom = math.log1p(w_cfg.ref_height_m / new_z0)
+        if w_cfg.profile_type == "log_clamped":
+            new_z0 = min(new_z0, 0.9 * w_cfg.ref_height_m)
+            denom = math.log(w_cfg.ref_height_m / new_z0)
+        elif w_cfg.profile_type == "loglin":
+            inv_l = 0.0 if w_cfg.monin_obukhov_length_m is None else 1.0 / w_cfg.monin_obukhov_length_m
+            beta_m = 4.7 if w_cfg.is_night else 1.0
+            z_cap = (
+                0.5 * abs(w_cfg.monin_obukhov_length_m)
+                if (not w_cfg.is_night and w_cfg.monin_obukhov_length_m is not None and w_cfg.monin_obukhov_length_m < 0.0)
+                else math.inf
+            )
+            denom = math.log1p(w_cfg.ref_height_m / new_z0) + beta_m * inv_l * min(w_cfg.ref_height_m, z_cap)
+        else:
+            denom = math.log1p(w_cfg.ref_height_m / new_z0)
         du_star = dv_m_s * VON_KARMAN_K / max(denom, 1e-3)
         new_u_star = max(0.0, w_cfg.friction_velocity_m_s + du_star)
         new_w_cfg = dataclasses.replace(
@@ -160,7 +189,11 @@ def _perturbed_atmosphere(
             direction_deg=new_dir,
             roughness_length_m=new_z0,
         )
+        eff_ddir = ddir_deg
+        eff_z0 = new_z0
     else:
+        if w_cfg.profile_type == "log_clamped":
+            new_z0 = min(new_z0, 0.9 * w_cfg.ref_height_m)
         new_speed = max(0.0, w_cfg.speed_ref_m_s + dv_m_s)
         new_w_cfg = dataclasses.replace(
             w_cfg,
@@ -168,13 +201,27 @@ def _perturbed_atmosphere(
             direction_deg=new_dir,
             roughness_length_m=new_z0,
         )
+        eff_ddir = ddir_deg
+        eff_z0 = new_z0 if w_cfg.profile_type in ("log_continuous", "log_clamped", "loglin") else 0.0
 
-    new_a_cfg = dataclasses.replace(
-        a_cfg,
-        ground_temp_c=max(-80.0, a_cfg.ground_temp_c + dt_c),
-        roughness_length_m=new_atm_z0,
-    )
-    return StratifiedAtmosphere(new_a_cfg, new_w_cfg)
+    if a_cfg.temp_profile_type in ("isa", "tabulated"):
+        new_a_cfg = a_cfg
+        eff_dt = 0.0
+    else:
+        new_temp = max(-80.0, a_cfg.ground_temp_c + dt_c)
+        new_a_cfg = dataclasses.replace(
+            a_cfg,
+            ground_temp_c=new_temp,
+            roughness_length_m=new_atm_z0,
+        )
+        eff_dt = new_temp - a_cfg.ground_temp_c
+        if a_cfg.temp_profile_type in ("loglin", "log_temp") and eff_z0 == 0.0:
+            eff_z0 = new_atm_z0
+
+    pert_atm = StratifiedAtmosphere(new_a_cfg, new_w_cfg)
+    if w_cfg.profile_type != "zero":
+        eff_dv = float(pert_atm.wind.speed_m_s(10.0, warn_validity=False)) - base_v10
+    return (pert_atm, eff_dv, eff_ddir, eff_z0, eff_dt)
 
 
 def analyze_probe_uncertainty(
@@ -213,7 +260,6 @@ def analyze_probe_uncertainty(
     z0_factors = np.exp(u_cfg.roughness_rel_std * z_norm[:, 2])
     dt_samples = u_cfg.ground_temp_std_c * z_norm[:, 3]
 
-    n_freq = source.frequencies_hz.size
     overall_spl_list: list[float] = []
     band_spl_list: list[NDArray[np.float64]] = []
     in_shadow_list: list[bool] = []
@@ -232,7 +278,7 @@ def analyze_probe_uncertainty(
 
     for i in range(u_cfg.n_samples):
         try:
-            pert_atm = _perturbed_atmosphere(
+            pert_atm, eff_dv, eff_ddir, eff_z0, eff_dt = _perturbed_atmosphere(
                 atmosphere,
                 float(dv_samples[i]),
                 float(ddir_samples[i]),
@@ -261,10 +307,10 @@ def analyze_probe_uncertainty(
         band_spl_list.append(probe.estimated_spl_db)
         overall_spl_list.append(energetic_sum_db(probe.estimated_spl_db))
         boundary_list.append(sl.boundary_heights_m)
-        valid_dv.append(float(dv_samples[i]))
-        valid_ddir.append(float(ddir_samples[i]))
-        valid_z0.append(float(z0_factors[i]))
-        valid_dt.append(float(dt_samples[i]))
+        valid_dv.append(eff_dv)
+        valid_ddir.append(eff_ddir)
+        valid_z0.append(eff_z0)
+        valid_dt.append(eff_dt)
         sample_v10_list.append(float(pert_atm.wind.speed_m_s(10.0, warn_validity=False)))
         sample_dir_list.append(float(pert_atm.wind.to_azimuth_deg))
         sample_z0_list.append(float(pert_atm.wind_config.roughness_length_m))
@@ -323,4 +369,5 @@ def analyze_probe_uncertainty(
         sample_ground_temp_c=np.asarray(sample_temp_list, dtype=np.float64),
         sample_in_shadow=in_shadow_flags,
         sample_onset_range_m=np.asarray(sample_onset_all, dtype=np.float64),
+        n_onset_samples=len(onset_samples),
     )

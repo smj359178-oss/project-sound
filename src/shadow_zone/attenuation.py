@@ -201,7 +201,11 @@ def probe_receiver_point(
     ground_model: GroundImpedanceModel = "miki",
     precomputed_slice: ShadowZoneSlice | None = None,
 ) -> ProbeResult:
-    """Inspect any 3-D receiver location for shadow-zone membership and estimated SPL."""
+    """Inspect any 3-D receiver location for shadow-zone membership and estimated SPL.
+
+    For non-constant temperature profiles with sz != rz, atmospheric absorption is integrated
+    across 16 vertical segments along the source-to-receiver chord using T(z) and p(z).
+    """
     if len(receiver_xyz) != 3:
         raise InvalidPhysicsInputError("receiver_xyz", "must be a 3-tuple (x, y, z).")
     rx, ry, rz = (float(receiver_xyz[0]), float(receiver_xyz[1]), float(receiver_xyz[2]))
@@ -277,8 +281,18 @@ def probe_receiver_point(
             )
             ground_db = gr_res.relative_level_db
 
+        slice_origin_ok = True
+        if precomputed_slice is not None and precomputed_slice.direct_rays:
+            r0 = precomputed_slice.direct_rays[0].xyz_m[0]
+            slice_origin_ok = (
+                abs(float(r0[0]) - sx) <= 1e-6
+                and abs(float(r0[1]) - sy) <= 1e-6
+                and abs(float(r0[2]) - sz) <= 1e-6
+            )
+
         use_precomputed = (
             precomputed_slice is not None
+            and slice_origin_ok
             and precomputed_slice.ranges_m.size > 0
             and horiz_r <= float(precomputed_slice.ranges_m[-1])
             and (
@@ -336,6 +350,13 @@ def probe_receiver_point(
             )
             est_spl = base_spl - sh_excess
         else:
+            if in_sh and lim_geom is None:
+                warnings.warn(
+                    "Receiver lies inside shadow boundary but limiting direct ray could not be resolved; "
+                    "shadow excess attenuation was omitted.",
+                    PhysicsValidityWarning,
+                    stacklevel=2,
+                )
             sh_excess = None
             est_spl = base_spl
 

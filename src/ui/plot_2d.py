@@ -248,10 +248,15 @@ def compute_upwind_downwind_physics(
     downwind_slice = detector.detect_slice(source_xyz, downwind_az, config=sh_cfg)
 
     tracer = AtmosphericRayTracer(atmosphere)
-    c0 = max(100.0, float(atmosphere.sound_speed_m_s(0.0)))
+    z_col = np.concatenate(([0.0], np.geomspace(0.05, max(sz, 100.0), 24)))
+    ceff_up = np.asarray(
+        atmosphere.effective_sound_speed_m_s(z_col, upwind_az, warn_validity=False),
+        dtype=np.float64,
+    )
+    c_min = max(50.0, float(np.min(ceff_up)))
     ray_cfg = RayTraceConfig(
-        dt_s=0.02,
-        max_time_s=max(1.8 * max_range_m / c0, 2.0),
+        dt_s=sh_cfg.dt_s,
+        max_time_s=max(1.8 * max_range_m / c_min, 2.0),
         max_range_m=max_range_m,
         stop_on_ground=False,
         max_reflections=6,
@@ -383,7 +388,9 @@ def plot_upwind_downwind_section(
         p_color = pal["shadow_line"] if probe.in_shadow_zone else pal["lit_color"]
         base_lbl = tr(lang, "plot_probe_shadow") if probe.in_shadow_zone else tr(lang, "plot_probe_lit")
         symbol = "diamond-open" if is_off_axis else "diamond"
-        label = f"{base_lbl} (off-axis {abs(cross_m):.0f} m)" if is_off_axis else base_lbl
+        off_tag = tr(lang, "plot_off_axis_tag", cross=abs(cross_m))
+        label = f"{base_lbl} ({off_tag})" if is_off_axis else base_lbl
+        hover_axes = tr(lang, "plot_hover_wind_axes", along=along_m, cross=cross_m)
         fig.add_trace(
             go.Scatter(
                 x=[along_m],
@@ -399,18 +406,14 @@ def plot_upwind_downwind_section(
                     },
                 },
                 name=label,
-                hovertemplate=(
-                    f"{base_lbl}<br>"
-                    f"Along-wind: {along_m:.1f} m | Crosswind: {cross_m:+.1f} m<br>"
-                    "z = %{y:.2f} m<extra></extra>"
-                ),
+                hovertemplate=f"{base_lbl}<br>{hover_axes}<br>z = %{{y:.2f}} m<extra></extra>",
             )
         )
         if is_off_axis:
             fig.add_annotation(
                 x=along_m,
                 y=probe.point_xyz[2],
-                text=f"off-axis ({abs(cross_m):.0f} m)",
+                text=off_tag,
                 showarrow=True,
                 arrowhead=2,
                 ay=-30,
@@ -612,7 +615,7 @@ def plot_uncertainty_boundary_band(
                 "symbol": "diamond",
                 "line": {"width": 1.5, "color": pal["text"]},
             },
-            name=f"Probe ({100.0 * uncertainty.shadow_probability:.0f}%)",
+            name=tr(lang, "plot_probe_prob", pct=100.0 * uncertainty.shadow_probability),
         )
     )
 
@@ -648,7 +651,9 @@ def plot_sensitivity_tornado(
             orientation="h",
             marker_color=colors,
             text=[f"{v:+.2f}" for v in values],
-            textposition="outside",
+            textposition=["inside" if abs(v) >= 0.35 else "outside" for v in values],
+            insidetextfont={"color": "#ffffff", "size": 11},
+            outsidetextfont={"color": pal["text"], "size": 11},
             cliponaxis=False,
         )
     )
@@ -658,8 +663,8 @@ def plot_sensitivity_tornado(
         title=tr(lang, "plot_sens_title"),
         xaxis_title=tr(lang, "plot_sens_x"),
         yaxis_title="",
-        margin={"l": 150, "r": 45, "t": 58, "b": 55},
+        margin={"l": 150, "r": 35, "t": 58, "b": 55},
     )
-    layout["xaxis"] = {**layout["xaxis"], "range": [-1.32, 1.32], "zeroline": True}  # type: ignore[dict-item]
+    layout["xaxis"] = {**layout["xaxis"], "range": [-1.25, 1.25], "zeroline": True}  # type: ignore[dict-item]
     fig.update_layout(**layout)
     return fig

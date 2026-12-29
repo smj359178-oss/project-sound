@@ -266,6 +266,10 @@ class AtmosphericRayTracer:
             nrm_list[0] = self._normal_from_slowness(sx, sy, sz)
 
         n_steps = int(math.ceil(cfg.max_time_s / cfg.dt_s))
+        max_substeps = max(
+            _MAX_SUBSTEPS_PER_STEP,
+            int(math.ceil(cfg.dt_s / _MIN_ADAPTIVE_SUBSTEP_S)) + 32,
+        )
         for _ in range(n_steps):
             rem_dt = min(cfg.dt_s, cfg.max_time_s - t)
             if rem_dt <= 1e-15:
@@ -274,7 +278,7 @@ class AtmosphericRayTracer:
             sub_bounces = 0
             sub_iters = 0
             stopped = False
-            while rem_dt > 1e-15 and sub_iters < _MAX_SUBSTEPS_PER_STEP:
+            while rem_dt > 1e-15 and sub_iters < max_substeps:
                 sub_iters += 1
                 sz_before = sz
 
@@ -332,7 +336,9 @@ class AtmosphericRayTracer:
                         nrm_list.append(self._normal_from_slowness(sx, sy, sz))
 
                     # Guard against trapped horizontal ray at z = 0 under downward refraction
-                    if sz <= 1e-14 and self._rhs(0.0, 0.0, sx, sy)[3] <= 0.0:
+                    if (sz <= 1e-12 and self._rhs(0.0, 0.0, sx, sy)[3] <= 0.0) or (
+                        alpha == 0.0 and sub_bounces >= 2
+                    ):
                         terminated_on_ground = True
                         stopped = True
                         break

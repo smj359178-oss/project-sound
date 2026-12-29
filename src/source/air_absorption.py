@@ -118,7 +118,9 @@ def relaxation_frequency_nitrogen(
 
 
 def _debye_term(x: float, fr: float, f: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Evaluate x * f^2 / (fr + f^2 / fr) without overflowing f^2."""
+    """Evaluate x * f^2 / (fr + f^2 / fr) without overflowing f^2 or dividing by zero."""
+    if fr <= 0.0 or not math.isfinite(fr):
+        return np.zeros_like(f)
     r = f / fr
     high = r >= 1.0
     # Guard both branches safely before np.where so no overflow warning fires.
@@ -246,6 +248,8 @@ def integrate_path_absorption_db(
     Uses left Riemann summation along ray arc segments (Schäfer & Vorländer 2021, Sec. 2.5).
     """
     f = np.atleast_1d(np.asarray(frequencies_hz, dtype=np.float64))
+    if f.ndim != 1 or f.size == 0 or np.any(~np.isfinite(f)) or np.any(f <= 0.0):
+        raise InvalidPhysicsInputError("frequencies_hz", "must be finite and > 0 Hz.")
     ds = np.atleast_1d(np.asarray(segment_lengths_m, dtype=np.float64))
     temps = np.atleast_1d(np.asarray(segment_temps_c, dtype=np.float64))
     rhs = np.atleast_1d(np.asarray(segment_rh_pct, dtype=np.float64))

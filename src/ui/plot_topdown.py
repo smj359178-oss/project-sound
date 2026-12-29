@@ -97,7 +97,7 @@ def plot_topdown_shadow_map(
     n_az = int(az_deg.size)
 
     for run in runs:
-        if len(run) < 2:
+        if len(run) < 1:
             continue
         az_rad = np.radians(az_deg[run])
         r_inner = np.clip(onsets[run], 0.0, r_max)
@@ -151,7 +151,7 @@ def plot_topdown_shadow_map(
                 name=tr(lang, "plot_shadow_border") if not shown_legend else None,
                 showlegend=not shown_legend,
                 customdata=np.column_stack((np.degrees(unwrapped) % 360.0, r_inner)),
-                hovertemplate="Azimuth: %{customdata[0]:.1f}°<br>Shadow onset: %{customdata[1]:.1f} m<extra></extra>",
+                hovertemplate=tr(lang, "plot_td_hover"),
             )
         )
         shown_legend = True
@@ -199,7 +199,7 @@ def plot_topdown_shadow_map(
     wind_badge_txt = (
         tr(lang, "plot_wind_arrow", v10=wind_speed_10m_m_s, az=wind_to_azimuth_deg)
         if wind_speed_10m_m_s is not None
-        else f"Wind → {wind_to_azimuth_deg:.0f}°"
+        else tr(lang, "plot_wind_arrow_fallback", az=wind_to_azimuth_deg)
     )
     fig.add_annotation(
         x=cx_w,
